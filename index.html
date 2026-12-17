@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>지하철 자리 눈치게임</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="hud"><span id="line">2호선</span><span id="st">신림 → 봉천</span>
+<div id="gw"><small>눈치 게이지</small><div id="gb"><div id="gf"></div></div></div><span id="score">0점</span></div>
+<div id="msg"></div><div id="cross"></div>
+<div id="pad"><div><button id="bl">◀</button> <button id="br">▶</button></div><button id="sit">앉기 (E)</button></div>
+
+<div class="ov" id="start"><div class="card">
+<h1>지하철 자리 눈치게임</h1>
+<p>출근길 2호선, 신림에서 강남까지. 내릴 사람을 맞혀서 자리를 차지하세요.</p>
+<ul>
+<li><b>A / D</b> 또는 ◀ ▶ : 통로 이동</li>
+<li><b>마우스 드래그 / ← →</b> : 둘러보기</li>
+<li><b>E / Space</b> : 빈자리 앉기, 일어나기</li>
+<li>내리기 한 정거장 전엔 <b>단서</b>가 떠요. 학생은 낚시도 해요.</li>
+<li>한 사람을 오래 쳐다보면 째려보기 → 한숨 → "저기요…" → 폭발!</li>
+<li>보라색 아줌마가 빈자리를 노려요. 할머니 앞에 앉아 있으면 시선이 쏠려요.</li>
+</ul>
+<button id="go">출발</button></div></div>
+<div class="ov hide" id="end"><div class="card"><h1 id="et"></h1><p id="ed"></p><button id="again">다시 하기</button></div></div>
+
+<!-- 순서 중요: world → passengers → game -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="world.js"></script>
+<script src="passengers.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
