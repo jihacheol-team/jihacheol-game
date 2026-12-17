@@ -458,14 +458,19 @@ function resetPassengers() {
 }
 
 // 역 도착: 내릴 사람 내리고, 새 승객 타고, 할머니 등장
+// 환승역: 많이 타고 많이 내린다 (station = STATIONS 번호: 4=사당, 7=교대)
+const TRANSFER = { 4: '사당', 7: '교대' };
 function onArrive(station, playerX) {
-  for (const p of P.slice()) if (p.state === 'seated' && p.stops <= 1) { standP(p); p.state = 'leave'; p.bub.set(p.type === 'sleeper' ? '어?! 여기 어디야!!' : ''); p.rush = p.type === 'sleeper'; }
-  const n = 1 + Math.floor(Math.random() * 2);
+  const xfer = !!TRANSFER[station];
+  for (const p of P.slice()) if (p.state === 'board' && !p.seat && --p.rides <= 0) { p.state = 'leave'; p.target = null; p.bub.set(''); } // 자리 못 얻고 서 있던 승객도 내림
+  for (const p of P.slice()) if (p.state === 'seated' && (p.stops <= 1 || (xfer && p.stops <= 3 && Math.random() < .5))) { standP(p); p.state = 'leave'; p.bub.set(p.type === 'sleeper' ? '어?! 여기 어디야!!' : ''); p.rush = p.type === 'sleeper'; }
+  const n = xfer ? 4 + Math.floor(Math.random() * 3) : 1 + Math.floor(Math.random() * 2);
   for (let i = 0; i < n; i++) {
     const k = Math.random() < .12 ? 'sleeper' : ['worker', 'student', 'normal', 'college'][Math.floor(Math.random() * 4)];
     const p = mkP(k, Math.random() < .5 ? -8.6 : 8.6, 0);
-    p.state = 'board'; p.delay = 1 + Math.random() * 1.5;
+    p.state = 'board'; p.delay = 1 + Math.random() * 1.5 + (xfer ? i * .5 : 0); p.rides = 2 + Math.floor(Math.random() * 3);
   }
+  if (xfer) return `${TRANSFER[station]}역 환승! 사람이 몰려와요`;
   if (station === 3 && !granny) {
     granny = mkP('granny', 8.6, 0);
     granny.state = 'stand';
@@ -486,11 +491,17 @@ function seekSeat(p, dt, spd) {
     p.target = null; let bd = 99;
     for (const s of seats) if (!s.occ) { const d = Math.abs(s.x - p.g.position.x); if (d < bd) { bd = d; p.target = s; } }
   }
-  if (!p.target) return;
-  const dx = p.target.x - p.g.position.x;
-  p.g.position.x += Math.sign(dx) * Math.min(Math.abs(dx), spd * dt);
-  p.g.position.z = 0;
-  if (Math.abs(dx) < .05) { const s = p.target; p.target = null; sitP(p, s); }
+  const pos = p.g.position, step = (v, to, m) => v + Math.sign(to - v) * Math.min(Math.abs(to - v), m);
+  if (!p.target) {          // 빈자리가 없으면 통로에 서 있을 자리를 잡는다
+    p.spot = p.spot || { x: (Math.random() * 2 - 1) * 7, z: (Math.random() < .5 ? -1 : 1) * (.55 + Math.random() * .4) };
+    pos.x = step(pos.x, p.spot.x, spd * dt); pos.z = step(pos.z, p.spot.z, spd * dt);
+    return;
+  }
+  p.spot = null;
+  const dx = p.target.x - pos.x;
+  pos.x = step(pos.x, p.target.x, spd * dt);
+  pos.z = step(pos.z, 0, spd * dt);
+  if (Math.abs(dx) < .05 && Math.abs(pos.z) < .05) { const s = p.target; p.target = null; sitP(p, s); }
 }
 
 // 매 프레임: 이동, 쳐다보기 판정, 말풍선. 반환값: { maxAnger, exploded }
@@ -500,7 +511,7 @@ function updatePassengers(dt, player, phase, pt) {
   for (const p of P.slice()) {
     if (p.state === 'leave') {
       const tx = p.g.position.x > 0 ? 8.6 : -8.6;
-      p.g.position.x += Math.sign(tx - p.g.position.x) * (p.rush ? 3.8 : 1.5) * dt; p.g.position.z = 0;
+      p.g.position.x += Math.sign(tx - p.g.position.x) * (p.rush ? 3.8 : 1.5) * dt; p.g.position.z -= Math.sign(p.g.position.z) * Math.min(Math.abs(p.g.position.z), 1.5 * dt);
       if (Math.abs(tx - p.g.position.x) < .1) rmP(p);
       continue;
     }
@@ -536,8 +547,8 @@ function updatePassengers(dt, player, phase, pt) {
 // 몸 움직임: 걸을 땐 Walk_Loop(가는 방향을 봄), 서 있으면 Idle_Loop, 앉으면 Sitting_Idle_Loop. 화나면 표정·말투 동작
 function animateP(p, dt, player) {
   if (!p.mixer) return;
-  const sp = dt > 0 ? Math.abs(p.g.position.x - p.px) / dt : 0, dx = p.g.position.x - p.px;
-  p.px = p.g.position.x;
+  const dx = p.g.position.x - p.px, dz = p.g.position.z - (p.pz ?? p.g.position.z), sp = dt > 0 ? Math.hypot(dx, dz) / dt : 0;
+  p.px = p.g.position.x; p.pz = p.g.position.z;
   if (p.state === 'seated') {
     const mad = p.anger >= 75;
     play(p, mad ? 'Sitting_Talking_Loop' : 'Sitting_Idle_Loop');
@@ -546,7 +557,7 @@ function animateP(p, dt, player) {
     if (sp > .05) {
       if (sp > 2.5) play(p, 'Jog_Fwd_Loop', Math.max(.7, Math.min(1.4, sp / 3.5)));   // 뛰어 내리는 사람
       else play(p, 'Walk_Loop', Math.max(.5, Math.min(1.5, sp / 1.4)));
-      const want = dx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      const want = Math.atan2(dx, dz);   // 가는 방향을 본다
       p.g.rotation.y += Math.atan2(Math.sin(want - p.g.rotation.y), Math.cos(want - p.g.rotation.y)) * Math.min(1, dt * 10);
     } else {
       play(p, 'Idle_Loop');
