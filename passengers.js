@@ -12,6 +12,7 @@ const TYPES = {
   normal:  { n: '승객', c: 0x8a6d4b },
   ajumma:  { n: '경쟁자 아줌마', c: 0x8e3fb5 },
   granny:  { n: '할머니', c: 0xb0a8a0 },
+  sleeper: { n: '😴 자는 승객', c: 0x6b7a4a },   // 이어폰 끼고 자다가 내릴 역에서 갑자기 깨서 뛰어 내림 (단서 없음)
 };
 
 // 내리기 전 단서 (종류별로 여러 개, 승객마다 하나를 랜덤으로 보여준다)
@@ -214,6 +215,7 @@ const JACKETS_F = {
   student: [0xe07a9a, 0xf0c542, 0x6bbf9a, 0x8ec1e8, 0xffffff, 0xc2453b],
   normal:  [0xb59a6a, 0x9a6a6a, 0x6b8a7a, 0xd9b99a, 0x7a8fa8],
 };
+JACKETS.sleeper = JACKETS.normal; JACKETS_F.sleeper = JACKETS_F.normal;
 const HAIRS_F = HAIRS.concat([0x6a4a2a, 0x8a5a2a]);
 function lookFor(type) {
   const t = TYPES[type];
@@ -221,6 +223,7 @@ function lookFor(type) {
   const L = { female, jacket: pick((female ? JACKETS_F : JACKETS)[type] || [t.c]), skin: pick(SKINS), hair: pick(female ? HAIRS_F : HAIRS), pants: pick(PANTS), shirt: pick([0xf4f4f4, 0xe9e9e6, 0xcfe0f0, 0xf0e2d0]),
     shoes: pick([0x1a1a1a, 0x3a2a20, 0xdddddd]), scale: .9 + Math.random() * .12, sx: 1, sz: 1, hairStyle: 'short', hairLine: .5 + Math.random() * .22, pack: null };
   if (female) { L.scale = .86 + Math.random() * .08; L.sx = .88; L.sz = .93; L.hairStyle = pick(['long', 'long', 'bob', 'pony']); L.hairLine = .42 + Math.random() * .12; } // 어깨·몸통을 좁게
+  if (type === 'sleeper') L.earbuds = true;
   if (type === 'student') { L.pants = pick([0x2c4a7a, 0x24262c, 0x5a5a5a, 0x7a6a50]); L.shirt = pick([0xd94a4a, 0xf0c542, 0x6bbf59, 0xffffff]); L.scale *= .97; if (Math.random() < .75) L.pack = pick([0x222222, 0xb23a3a, 0x2f6f4f, 0x3a5fa8, 0xd4a020]); }
   if (type === 'ajumma') { L.jacket = t.c; L.hairStyle = 'perm'; L.hair = 0x3a2418; L.scale = .88; L.shirt = 0xf0d9e8; }
   if (type === 'granny') { L.jacket = t.c; L.hairStyle = 'bun'; L.hair = 0xd9d9d9; L.scale = .83; L.shirt = 0xe8dfd0; L.pants = 0x4a4540; }
@@ -274,6 +277,7 @@ function addHead(model, look) {
   f.scale.set(H.sz.x * 1.04, H.sz.y * 1.03, H.sz.z * 1.12); f.position.copy(H.c);
   attachToBone(model, 'Head', f);
   const extra = (rx, ry, rz, ox, oy, oz) => ball(model, 'Head', H.c.clone().add(new THREE.Vector3(ox * H.sz.x, oy * H.sz.y, oz * H.sz.z)), rx * H.sz.x, ry * H.sz.y, rz * H.sz.z, hairMat);
+  if (look.earbuds) for (const sd of [-1, 1]) ball(model, 'Head', H.c.clone().add(new THREE.Vector3(sd * .5 * H.sz.x, -.05 * H.sz.y, 0)), .03, .03, .03, lambert(0xf5f5f5)); // 이어폰
   if (look.hairStyle === 'long') extra(.6, .85, .5, 0, -.38, -.32);          // 긴 머리 (어깨까지)
   if (look.hairStyle === 'bob') extra(.62, .5, .55, 0, -.02, -.18);           // 단발
   if (look.hairStyle === 'pony') extra(.16, .5, .16, 0, -.2, -.62);           // 묶은 머리
@@ -432,7 +436,7 @@ function resetPassengers() {
   seats = [];
   for (const z of [-1.7, 1.7]) for (const x of XS) seats.push({ x, z, occ: null });
   buildSeatMarks();
-  const kinds = ['worker', 'student', 'normal', 'normal', 'worker', 'student'];
+  const kinds = ['worker', 'student', 'normal', 'sleeper', 'worker', 'student'];
   seats.forEach((s, i) => { const p = mkP(kinds[i % 6], s.x, s.z); sitP(p, s); if (i === 2) p.stops = 1; });
   ajumma = mkP('ajumma', 3, .4);
   granny = null;
@@ -440,10 +444,10 @@ function resetPassengers() {
 
 // 역 도착: 내릴 사람 내리고, 새 승객 타고, 할머니 등장
 function onArrive(station, playerX) {
-  for (const p of P.slice()) if (p.state === 'seated' && p.stops <= 1) { standP(p); p.state = 'leave'; p.bub.set(''); }
+  for (const p of P.slice()) if (p.state === 'seated' && p.stops <= 1) { standP(p); p.state = 'leave'; p.bub.set(p.type === 'sleeper' ? '어?! 여기 어디야!!' : ''); p.rush = p.type === 'sleeper'; }
   const n = 1 + Math.floor(Math.random() * 2);
   for (let i = 0; i < n; i++) {
-    const k = ['worker', 'student', 'normal'][Math.floor(Math.random() * 3)];
+    const k = Math.random() < .12 ? 'sleeper' : ['worker', 'student', 'normal'][Math.floor(Math.random() * 3)];
     const p = mkP(k, Math.random() < .5 ? -8.6 : 8.6, 0);
     p.state = 'board'; p.delay = 1 + Math.random() * 1.5;
   }
@@ -481,7 +485,7 @@ function updatePassengers(dt, player, phase, pt) {
   for (const p of P.slice()) {
     if (p.state === 'leave') {
       const tx = p.g.position.x > 0 ? 8.6 : -8.6;
-      p.g.position.x += Math.sign(tx - p.g.position.x) * 1.5 * dt; p.g.position.z = 0;
+      p.g.position.x += Math.sign(tx - p.g.position.x) * (p.rush ? 3.8 : 1.5) * dt; p.g.position.z = 0;
       if (Math.abs(tx - p.g.position.x) < .1) rmP(p);
       continue;
     }
@@ -505,7 +509,7 @@ function updatePassengers(dt, player, phase, pt) {
     if (a) { b = a.text; bg = a.bg; }
     else if (phase === 'move' && pt > CLUE_DELAY) b = clueText(p);
     p.bub.set(b, bg);
-    p.mood = a ? (a.min >= 75 ? 'angry' : a.min >= 50 ? 'sigh' : 'glare') : 'neutral';
+    p.mood = a ? (a.min >= 75 ? 'angry' : a.min >= 50 ? 'sigh' : 'glare') : (p.type === 'sleeper' ? 'sleep' : 'neutral');
   }
   for (const p of P) animateP(p, dt, player);
   updateSeatMarks();
@@ -523,7 +527,8 @@ function animateP(p, dt, player) {
     setFace(p, p.mood || 'neutral');
   } else {
     if (sp > .05) {
-      play(p, 'Walk_Loop', Math.max(.5, Math.min(1.5, sp / 1.4)));
+      if (sp > 2.5) play(p, 'Jog_Fwd_Loop', Math.max(.7, Math.min(1.4, sp / 3.5)));   // 뛰어 내리는 사람
+      else play(p, 'Walk_Loop', Math.max(.5, Math.min(1.5, sp / 1.4)));
       const want = dx > 0 ? Math.PI / 2 : -Math.PI / 2;
       p.g.rotation.y += Math.atan2(Math.sin(want - p.g.rotation.y), Math.cos(want - p.g.rotation.y)) * Math.min(1, dt * 10);
     } else {
@@ -531,7 +536,7 @@ function animateP(p, dt, player) {
       const want = 0, k = Math.min(1, dt * 6);   // 멈추면 통로 쪽(+z)을 본다
       p.g.rotation.y += Math.atan2(Math.sin(want - p.g.rotation.y), Math.cos(want - p.g.rotation.y)) * k;
     }
-    setFace(p, p === granny && player.seat && Math.abs(p.g.position.x - player.x) < 3 ? 'sigh' : 'neutral');
+    setFace(p, p.rush || (p === granny && player.seat && Math.abs(p.g.position.x - player.x) < 3) ? 'sigh' : 'neutral');
   }
   p.mixer.update(dt);
 }
