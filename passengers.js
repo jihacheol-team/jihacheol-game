@@ -21,36 +21,353 @@ const ANGER = [
   { min: 25, text: '(째릿)', bg: '#ffe066' },
 ];
 
-// 3D 모델로 바꿀 때는 이 함수 안의 box 부분만 교체 (assets/models/)
+// ---- 3D 모델: assets/models/UAL1_Standard.glb 를 모든 승객에게 쓴다 ----
+// 모델 파일은 그대로 두고, 색(정점 색)·재킷·머리·표정은 코드로 입힌다
+const MODEL_URL = 'assets/models/UAL1_Standard.glb';
+const CDN = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
+const BASE = { scene: null, clips: {}, parts: [], bonePos: {}, boneInv: {}, head: null, jacket: null, sit: null };
+const ASSET = { state: 'loading', pending: [] };   // loading → ok | fail
+
+function loadScript(src) {
+  return new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = ok; s.onerror = () => fail(new Error(src + ' 로드 실패'));
+    document.head.appendChild(s);
+  });
+}
+
+// 뼈 이름 → 몸 부위 (색을 칠할 때 쓴다)
+function partOf(n) {
+  n = n.toLowerCase();
+  if (n.startsWith('head')) return 'head';
+  if (/spine|clavicle|upperarm|lowerarm/.test(n)) return 'shirt';
+  if (/pelvis|thigh|calf/.test(n)) return 'pants';
+  if (/foot|ball/.test(n)) return 'shoes';
+  return 'skin';
+}
+
+function prepareBase(gltf) {
+  BASE.scene = gltf.scene;
+  gltf.animations.forEach(a => BASE.clips[a.name] = a);
+  const bones = [];
+  let origMat = null;
+  const head = new THREE.Box3(), torso = new THREE.Box3();
+  BASE.scene.updateMatrixWorld(true);
+  BASE.scene.traverse(o => {
+    if (!o.isSkinnedMesh) return;
+    origMat = origMat || o.material;
+    const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, pos = g.attributes.position;
+    const bs = o.skeleton.bones;
+    bs.forEach((b, i) => {
+      BASE.boneInv[b.name] = o.skeleton.boneInverses[i];
+      BASE.bonePos[b.name] = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(o.skeleton.boneInverses[i]).invert());
+    });
+    const part = [], bname = [], v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      const ids = [si.getX(i), si.getY(i), si.getZ(i), si.getW(i)], ws = [sw.getX(i), sw.getY(i), sw.getZ(i), sw.getW(i)];
+      let bi = ids[0], bw = ws[0];
+      for (let k = 1; k < 4; k++) if (ws[k] > bw) { bw = ws[k]; bi = ids[k]; }
+      const n = bs[bi].name; bname.push(n); part.push(partOf(n));
+      v.fromBufferAttribute(pos, i);
+      if (part[i] === 'head') head.expandByPoint(v);
+      if (/spine/i.test(n)) torso.expandByPoint(v);
+    }
+    BASE.parts.push({ part, bname });
+  });
+  // 모든 승객이 같이 쓰는 재질 (정점 색을 그대로 보여준다)
+  BASE.mat = origMat.clone(); BASE.mat.vertexColors = true; BASE.mat.color.set(0xffffff);
+  BASE.mat.metalness = 0; BASE.mat.roughness = .85;
+  BASE.head = { box: head, c: head.getCenter(new THREE.Vector3()), sz: head.getSize(new THREE.Vector3()) };
+
+  // 재킷 치수: 몸통·팔 굵기를 모델에서 재서 그 위에 한 겹 더 입힌다
+  const meshV = (o, bnames) => { // 해당 뼈에 붙은 정점들의 거리 계산용
+    const out = []; let idx = 0;
+    BASE.scene.traverse(m => { if (!m.isSkinnedMesh) return; const pa = BASE.parts[idx++], p = m.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) if (bnames.includes(pa.bname[i])) out.push(new THREE.Vector3().fromBufferAttribute(p, i)); });
+    return out;
+  };
+  const armR = (a, b, names) => { // 선분 a-b 에서 가장 먼 정점 거리(90%)
+    const ln = new THREE.Line3(a, b), t = new THREE.Vector3(), d = meshV(null, names).map(v => (ln.closestPointToPoint(v, true, t), t.distanceTo(v))).sort((x, y) => x - y);
+    return d.length ? d[Math.floor(d.length * .9)] : .05;
+  };
+  const arms = {};
+  for (const s of ['l', 'r']) {
+    const U = BASE.bonePos['upperarm_' + s], L = BASE.bonePos['lowerarm_' + s], H = BASE.bonePos['hand_' + s];
+    arms[s] = { U, L, H, rU: armR(U, L, ['upperarm_' + s]), rL: armR(L, H, ['lowerarm_' + s]) };
+  }
+  BASE.jacket = { torso, arms };
+
+  // 앉은 자세에서 골반/머리 위치를 재서 좌석에 앉힐 때 쓴다
+  const m = THREE.SkeletonUtils.clone(BASE.scene), mx = new THREE.AnimationMixer(m);
+  mx.clipAction(BASE.clips.Sitting_Idle_Loop).play(); mx.update(0); m.updateMatrixWorld(true);
+  const wp = n => m.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+  const pel = wp('pelvis'), hd = wp('Head');
+  BASE.sit = { py: pel.y, pz: pel.z, px: pel.x, headY: hd.y };
+}
+
+async function loadAssets() {
+  try {
+    await loadScript(CDN + 'loaders/GLTFLoader.js');
+    await loadScript(CDN + 'utils/SkeletonUtils.js');
+    const gltf = await new Promise((ok, fail) => new THREE.GLTFLoader().load(MODEL_URL, ok, undefined, fail));
+    prepareBase(gltf);
+    ASSET.state = 'ok';
+  } catch (e) { console.error('3D 모델 로드 실패 → 상자 승객으로 대체:', e); ASSET.state = 'fail'; }
+  ASSET.pending.splice(0).forEach(dressP);
+}
+loadAssets();
+
+// ---- 얼굴(표정): 머리에 투명 캔버스 텍스처를 곡면으로 덮는다 ----
+const FACE_W = 512, FACE_H = 448;
+function drawFace(ctx, name) {
+  const W = FACE_W, H = FACE_H;
+  ctx.clearRect(0, 0, W, H);
+  const ex = [W * .3, W * .7], ey = H * .44, ew = W * .095, eh = H * .075;
+  const e = {
+    neutral: { open: 1, brow: [0, 0], lid: 0, mouth: 'flat', look: 0 },
+    glare:   { open: .6, brow: [.55, 0], lid: .35, mouth: 'flat', look: 0 },   // 째릿
+    sigh:    { open: .55, brow: [-.5, -.2], lid: .45, mouth: 'o', look: 1 },   // 한숨
+    angry:   { open: .85, brow: [1, 0], lid: .15, mouth: 'frown', look: 0 },   // 폭발
+    sleep:   { open: 0, brow: [-.2, 0], lid: 0, mouth: 'flat', look: 0 },
+    happy:   { open: .9, brow: [-.3, 0], lid: 0, mouth: 'smile', look: 0 },
+  }[name] || { open: 1, brow: [0, 0], lid: 0, mouth: 'flat', look: 0 };
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ex.forEach((x, i) => {
+    const side = i ? 1 : -1;
+    if (e.open <= .01) {
+      ctx.strokeStyle = '#3a2a24'; ctx.lineWidth = 7; ctx.beginPath();
+      ctx.moveTo(x - ew, ey); ctx.quadraticCurveTo(x, ey + eh * .9, x + ew, ey); ctx.stroke();
+    } else {
+      const h = Math.max(eh * e.open, 4), cut = ey - h + h * 2 * e.lid; // 눈꺼풀이 내려온 높이
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x - ew * 1.3, cut, ew * 2.6, H); ctx.clip();
+      ctx.fillStyle = '#f4f1ec'; ctx.beginPath(); ctx.ellipse(x, ey, ew, h, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.clip(); // (위 clip 영역 안에서)
+      ctx.fillStyle = '#3b2a20'; ctx.beginPath(); ctx.arc(x, ey + e.look * eh * .4, ew * .62, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(x, ey + e.look * eh * .4, ew * .3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + ew * .2, ey + e.look * eh * .4 - ew * .2, ew * .12, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = '#3a2a24'; ctx.lineWidth = 6; ctx.beginPath();
+      if (e.lid) { ctx.moveTo(x - ew, cut + 2); ctx.lineTo(x + ew, cut + 2); }   // 반쯤 감은 눈꺼풀 선
+      else ctx.ellipse(x, ey, ew, h, 0, Math.PI * 1.05, Math.PI * 1.95);
+      ctx.stroke();
+    }
+    // 눈썹: brow[0]=안쪽이 내려가는 정도(+찡그림), brow[1]=전체 높이
+    const by = H * .33 - e.brow[1] * 12 + (e.brow[0] < 0 ? e.brow[0] * 10 : 0);
+    const inner = by + e.brow[0] * 22, outer = by - e.brow[0] * 6;
+    ctx.strokeStyle = '#2a1d17'; ctx.lineWidth = 10; ctx.beginPath();
+    ctx.moveTo(x + side * ew * 1.5, outer); ctx.lineTo(x - side * ew * 1.3, inner); ctx.stroke();
+  });
+  ctx.strokeStyle = 'rgba(150,95,70,.55)'; ctx.lineWidth = 6; ctx.beginPath(); // 코
+  ctx.moveTo(W * .5, H * .52); ctx.quadraticCurveTo(W * .47, H * .62, W * .5, H * .64); ctx.quadraticCurveTo(W * .53, H * .65, W * .55, H * .62); ctx.stroke();
+  const my = H * .76, mw = W * .12;
+  ctx.strokeStyle = '#8a3a3a'; ctx.fillStyle = '#6b2a2a'; ctx.lineWidth = 7; ctx.beginPath();
+  if (e.mouth === 'flat') { ctx.moveTo(W * .5 - mw, my); ctx.quadraticCurveTo(W * .5, my + 4, W * .5 + mw, my); ctx.stroke(); }
+  else if (e.mouth === 'smile') { ctx.moveTo(W * .5 - mw, my - 4); ctx.quadraticCurveTo(W * .5, my + 22, W * .5 + mw, my - 4); ctx.stroke(); }
+  else if (e.mouth === 'frown') { ctx.moveTo(W * .5 - mw, my + 8); ctx.quadraticCurveTo(W * .5, my - 14, W * .5 + mw, my + 8); ctx.stroke(); }
+  else { ctx.ellipse(W * .5, my, mw * .35, mw * .45, 0, 0, Math.PI * 2); ctx.fill(); }
+}
+// 표정마다 재질 1개를 모든 승객이 공유한다
+const FACE_MATS = {};
+function faceMat(name) {
+  if (FACE_MATS[name]) return FACE_MATS[name];
+  const cv = document.createElement('canvas'); cv.width = FACE_W; cv.height = FACE_H;
+  drawFace(cv.getContext('2d'), name);
+  const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 4;
+  return FACE_MATS[name] = new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+}
+// 표정 바꾸기: setFace(승객, 'neutral'|'glare'|'sigh'|'angry'|'sleep'|'happy')
+function setFace(p, name) {
+  if (!p.face || p.faceName === name) return;
+  p.face.material = faceMat(name); p.faceName = name;
+}
+
+// ---- 승객 외모 (종류별 옷 색은 TYPES.c) ----
+const SKINS = [0xf1c9a5, 0xe8b894, 0xd9a07c, 0xc68e6a, 0xf5d5bd];
+const HAIRS = [0x1c1612, 0x2a1d17, 0x3b2a20, 0x4a3426];
+const PANTS = [0x24262c, 0x2b2b33, 0x1f2a3d, 0x3a3a3a];
+const pick = a => a[Math.floor(Math.random() * a.length)];
+// 종류별 옷 색 후보 (아줌마=보라, 할머니=회색은 알아보기 쉽게 고정)
+const JACKETS = {
+  worker:  [0x444b55, 0x2f3a4f, 0x1f1f24, 0x5a5f66, 0x3b4a3f],
+  student: [0x1f3a68, 0xc2453b, 0x2f7d5b, 0xe0b73a, 0x6a4fa3, 0x2a8fbd, 0xd9d9d9, 0xe07a9a],
+  normal:  [0x8a6d4b, 0x6b7a4a, 0xb59a6a, 0x7a4a3a, 0x5d7f8f, 0x9a9a9a],
+};
+function lookFor(type) {
+  const t = TYPES[type];
+  const L = { jacket: pick(JACKETS[type] || [t.c]), skin: pick(SKINS), hair: pick(HAIRS), pants: pick(PANTS), shirt: pick([0xf4f4f4, 0xe9e9e6, 0xcfe0f0, 0xf0e2d0]),
+    shoes: pick([0x1a1a1a, 0x3a2a20, 0xdddddd]), scale: .9 + Math.random() * .12, hairStyle: 'short', hairLine: .5 + Math.random() * .22, pack: null };
+  if (type === 'student') { L.pants = pick([0x2c4a7a, 0x24262c, 0x5a5a5a, 0x7a6a50]); L.shirt = pick([0xd94a4a, 0xf0c542, 0x6bbf59, 0xffffff]); L.hair = pick(HAIRS.concat([0x6a4a2a, 0x8a6a3a])); L.scale = .88 + Math.random() * .12; if (Math.random() < .75) L.pack = pick([0x222222, 0xb23a3a, 0x2f6f4f, 0x3a5fa8, 0xd4a020]); }
+  if (type === 'ajumma') { L.jacket = t.c; L.hairStyle = 'perm'; L.hair = 0x3a2418; L.scale = .9; L.shirt = 0xf0d9e8; }
+  if (type === 'granny') { L.jacket = t.c; L.hairStyle = 'bun'; L.hair = 0xd9d9d9; L.scale = .85; L.shirt = 0xe8dfd0; L.pants = 0x4a4540; }
+  return L;
+}
+
+const LAMBERTS = {};
+const lambert = c => LAMBERTS[c] || (LAMBERTS[c] = new THREE.MeshLambertMaterial({ color: c }));
+
+// 메시 공간(바인드 포즈)에서 만든 물체를 뼈에 붙인다 → 뼈를 따라 움직인다
+function attachToBone(model, boneName, obj) {
+  obj.updateMatrix();
+  obj.matrix.premultiply(BASE.boneInv[boneName]);
+  obj.matrix.decompose(obj.position, obj.quaternion, obj.scale);
+  model.getObjectByName(boneName).add(obj);
+}
+const UNIT_CYL = new THREE.CylinderGeometry(1, 1, 1, 24, 1, true);
+const UNIT_SPH = new THREE.SphereGeometry(1, 20, 14);
+function limb(model, boneName, a, b, r0, r1, mat) { // 선분 a→b 를 감싸는 소매 (a쪽이 r0)
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, a.distanceTo(b), 18, 1, true), mat);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), a.clone().sub(b).normalize());
+  m.position.copy(a).add(b).multiplyScalar(.5);
+  attachToBone(model, boneName, m);
+}
+function ball(model, boneName, p, rx, ry, rz, mat) {
+  const m = new THREE.Mesh(UNIT_SPH, mat); m.position.copy(p); m.scale.set(rx, ry, rz);
+  attachToBone(model, boneName, m);
+}
+
+// 근육이 안 보이게 몸통과 팔 위에 재킷을 한 겹 입힌다 (뼈에 붙임)
+function addJacket(model, look) {
+  const mat = lambert(look.jacket), J = BASE.jacket, tb = J.torso, pad = .035;
+  const c = tb.getCenter(new THREE.Vector3()), s = tb.getSize(new THREE.Vector3());
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(.9, 1, 1, 28, 1, true), mat);   // 위가 살짝 좁은 몸통
+  body.scale.set(s.x / 2 + pad, s.y + .16, s.z / 2 + pad + .01);
+  body.position.set(c.x, c.y - .06, c.z);
+  attachToBone(model, 'spine_02', body);
+  ball(model, 'spine_02', new THREE.Vector3(c.x, tb.max.y - .02, c.z), s.x / 2 + pad - .01, .11, s.z / 2 + pad, mat); // 어깨선
+  for (const k of ['l', 'r']) {
+    const a = J.arms[k], r = a.rU + .03;
+    ball(model, 'upperarm_' + k, a.U, r * 1.05, r * 1.05, r * 1.05, mat);
+    limb(model, 'upperarm_' + k, a.U, a.L, r, a.rU * .95 + .025, mat);
+    ball(model, 'lowerarm_' + k, a.L, a.rU * .95 + .025, a.rU * .95 + .025, a.rU * .95 + .025, mat);
+    limb(model, 'lowerarm_' + k, a.L, a.L.clone().lerp(a.H, .9), a.rU * .95 + .025, a.rL * .85 + .02, mat);
+  }
+}
+
+function addHead(model, look) {
+  const H = BASE.head, hairMat = lambert(look.hair);
+  const f = new THREE.Mesh(new THREE.SphereGeometry(.5, 40, 24, Math.PI / 2 - .95, 1.9, Math.PI * .24, Math.PI * .5), faceMat('neutral'));
+  f.scale.set(H.sz.x * 1.04, H.sz.y * 1.03, H.sz.z * 1.12); f.position.copy(H.c);
+  attachToBone(model, 'Head', f);
+  const extra = (rx, ry, rz, ox, oy, oz) => ball(model, 'Head', H.c.clone().add(new THREE.Vector3(ox * H.sz.x, oy * H.sz.y, oz * H.sz.z)), rx * H.sz.x, ry * H.sz.y, rz * H.sz.z, hairMat);
+  if (look.hairStyle === 'perm') extra(.62, .42, .62, 0, .3, -.05);          // 아줌마 파마
+  if (look.hairStyle === 'bun') extra(.17, .17, .17, 0, .38, -.5);            // 할머니 쪽
+  return f;
+}
+
+function addPack(model, look) {
+  const tb = BASE.jacket.torso, c = tb.getCenter(new THREE.Vector3()), s = tb.getSize(new THREE.Vector3());
+  const m = new THREE.Mesh(new THREE.BoxGeometry(s.x * .85, .46, .2), lambert(look.pack));
+  m.position.set(c.x, c.y + .02, tb.min.z - .13);
+  attachToBone(model, 'spine_02', m);
+}
+
+// 승객 1명의 3D 몸 만들기: 뼈대 복제 + 정점 색 + 재킷 + 머리/얼굴
+function buildFigure(look) {
+  const model = THREE.SkeletonUtils.clone(BASE.scene);
+  model.scale.setScalar(look.scale);
+  const col = {}; ['skin', 'hair', 'shirt', 'pants', 'shoes'].forEach(k => col[k] = new THREE.Color(look[k]));
+  let idx = 0;
+  model.traverse(o => {
+    if (!o.isSkinnedMesh) return;
+    const src = o.geometry, pa = BASE.parts[idx++], pos = src.attributes.position;
+    const g = new THREE.BufferGeometry();                     // 위치·뼈 정보는 공유, 색만 승객마다
+    for (const k in src.attributes) g.setAttribute(k, src.attributes[k]);
+    g.setIndex(src.index);
+    const hb = BASE.head.box, hr = hb.max.y - hb.min.y, arr = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      let c = pa.part[i];
+      if (c === 'head') c = pos.getY(i) > hb.min.y + hr * look.hairLine ? 'hair' : 'skin';
+      col[c === 'shirt' ? 'shirt' : c].toArray(arr, i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    o.geometry = g; o.material = BASE.mat; o.frustumCulled = false;
+  });
+  addJacket(model, look);
+  const face = addHead(model, look);
+  if (look.pack) addPack(model, look);
+  return { model, face, headBone: model.getObjectByName('Head') };
+}
+
+// 승객에게 3D 몸을 입힌다 (모델이 아직 로딩 중이면 로딩 끝난 뒤)
+function dressP(p) {
+  if (ASSET.state === 'loading') { ASSET.pending.push(p); return; }
+  if (!p.g.parent && !P.includes(p)) return;                  // 그 사이 사라진 승객
+  if (ASSET.state === 'fail') { boxFigure(p); return; }
+  const fig = buildFigure(p.look);
+  p.model = fig.model; p.face = fig.face; p.head = fig.headBone; p.faceName = 'neutral';
+  p.g.add(fig.model);
+  p.mixer = new THREE.AnimationMixer(fig.model);
+  p.acts = {}; p.anim = null;
+  placeP(p);
+}
+// 로딩 실패 시 예전 상자 승객
+function boxFigure(p) {
+  const t = TYPES[p.type], g = p.g;
+  box(.5, .7, .35, t.c, 0, .95, 0, g);
+  p.head = box(.32, .34, .32, 0xf1c9a5, 0, 1.5, 0, g);
+  box(.45, .45, .35, 0x2b2b33, 0, .4, 0, g);
+}
+
+// 애니메이션 바꾸기 (부드럽게 섞는다)
+function play(p, name, speed = 1) {
+  if (!p.mixer) return;
+  if (p.anim === name) { p.acts[name].setEffectiveTimeScale(speed); return; }
+  const clip = BASE.clips[name]; if (!clip) return;
+  const a = p.acts[name] || (p.acts[name] = p.mixer.clipAction(clip));
+  a.reset(); a.time = Math.random() * clip.duration; a.setEffectiveTimeScale(speed); a.setEffectiveWeight(1); a.fadeIn(.25).play();
+  if (p.anim) p.acts[p.anim].fadeOut(.25);
+  p.anim = name;
+}
+
+// 서 있을 때 / 앉아 있을 때 몸 위치 (앉으면 좌석 방석에 골반을 맞춘다)
+function placeP(p) {
+  if (!p.model) return;
+  const sc = p.look.scale, S0 = BASE.sit;
+  if (p.seat) {
+    const s = p.seat, dir = s.z > 0 ? -1 : 1;
+    p.g.position.set(s.x - S0.px * sc, .73 - S0.py * sc, Math.sign(s.z) * 1.85 - dir * S0.pz * sc);
+    p.tag.position.y = S0.headY * sc + .3;
+  } else {
+    p.g.position.y = 0;
+    p.tag.position.y = 1.83 * sc + .22;
+  }
+  p.bub.position.y = p.tag.position.y + .4;
+}
+
+// ---- 승객 만들기 ----
 function mkP(type, x, z) {
   const g = new THREE.Group();
   const t = TYPES[type];
-  const body = box(.5, .7, .35, t.c, 0, .95, 0, g);
-  const head = box(.32, .34, .32, 0xf1c9a5, 0, 1.5, 0, g);
-  const leg = box(.45, .45, .35, 0x2b2b33, 0, .4, 0, g);
-  if (type === 'granny') box(.36, .1, .36, 0xdddddd, 0, 1.7, 0, g);
   const tag = label(); tag.position.y = 2.05; tag.set(t.n, '#0009', '#fff'); g.add(tag);
   const bub = label(320); bub.position.y = 2.45; g.add(bub);
+  const head = new THREE.Object3D(); head.position.y = 1.6; g.add(head);   // 모델이 붙기 전까지 쓰는 임시 머리
   g.position.set(x, 0, z);
   S.add(g);
-  const p = { g, type, head, leg, body, tag, bub, seat: null, stops: 0, anger: 0, state: 'stand', target: null, fake: false };
+  const p = { g, type, head, tag, bub, look: lookFor(type), seat: null, stops: 0, anger: 0, state: 'stand', target: null, fake: false, px: x };
   P.push(p);
+  dressP(p);
   return p;
 }
 
 function sitP(p, s) {
   p.seat = s; s.occ = p; p.state = 'seated';
-  p.g.position.set(s.x, -.35, s.z * .88);
+  p.g.position.set(s.x, 0, s.z * .88);
   p.g.rotation.y = s.z > 0 ? Math.PI : 0;
-  p.leg.position.z = .2;
+  placeP(p);
+  p.px = p.g.position.x;
   p.stops = 1 + Math.floor(Math.random() * 5); // 몇 정거장 뒤에 내릴지 (몰래 정함)
   p.anger = 0;
 }
 function standP(p) {
   if (p.seat) p.seat.occ = null;
-  p.seat = null; p.g.position.y = 0; p.leg.position.z = 0;
+  p.seat = null; p.g.position.y = 0; placeP(p); p.px = p.g.position.x;
 }
-function rmP(p) { standP(p); S.remove(p.g); P.splice(P.indexOf(p), 1); }
+function rmP(p) {
+  standP(p);
+  if (p.mixer) p.mixer.stopAllAction();
+  S.remove(p.g); P.splice(P.indexOf(p), 1);
+}
 
 function resetPassengers() {
   P.slice().forEach(rmP);
@@ -131,8 +448,34 @@ function updatePassengers(dt, player, phase, pt) {
       else if (p.fake) b = '🎒 가방 챙김…?';
     }
     p.bub.set(b, bg);
+    p.mood = a ? (a.min >= 75 ? 'angry' : a.min >= 50 ? 'sigh' : 'glare') : 'neutral';
   }
+  for (const p of P) animateP(p, dt, player);
   return { maxAnger, exploded };
+}
+
+// 몸 움직임: 걸을 땐 Walk_Loop(가는 방향을 봄), 서 있으면 Idle_Loop, 앉으면 Sitting_Idle_Loop. 화나면 표정·말투 동작
+function animateP(p, dt, player) {
+  if (!p.mixer) return;
+  const sp = dt > 0 ? Math.abs(p.g.position.x - p.px) / dt : 0, dx = p.g.position.x - p.px;
+  p.px = p.g.position.x;
+  if (p.state === 'seated') {
+    const mad = p.anger >= 75;
+    play(p, mad ? 'Sitting_Talking_Loop' : 'Sitting_Idle_Loop');
+    setFace(p, p.mood || 'neutral');
+  } else {
+    if (sp > .05) {
+      play(p, 'Walk_Loop', Math.max(.5, Math.min(1.5, sp / 1.4)));
+      const want = dx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      p.g.rotation.y += Math.atan2(Math.sin(want - p.g.rotation.y), Math.cos(want - p.g.rotation.y)) * Math.min(1, dt * 10);
+    } else {
+      play(p, 'Idle_Loop');
+      const want = 0, k = Math.min(1, dt * 6);   // 멈추면 통로 쪽(+z)을 본다
+      p.g.rotation.y += Math.atan2(Math.sin(want - p.g.rotation.y), Math.cos(want - p.g.rotation.y)) * k;
+    }
+    setFace(p, p === granny && player.seat && Math.abs(p.g.position.x - player.x) < 3 ? 'sigh' : 'neutral');
+  }
+  p.mixer.update(dt);
 }
 
 function updateGranny(p, dt, player) {
