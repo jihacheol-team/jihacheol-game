@@ -190,7 +190,7 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 // 종류별 옷 색 후보 (아줌마=보라, 할머니=회색은 알아보기 쉽게 고정)
 const JACKETS = {
   worker:  [0x444b55, 0x2f3a4f, 0x1f1f24, 0x5a5f66, 0x3b4a3f],
-  student: [0x1f3a68, 0xc2453b, 0x2f7d5b, 0xe0b73a, 0x6a4fa3, 0x2a8fbd, 0xd9d9d9, 0xe07a9a],
+  student: [0x1f3a68, 0xc2453b, 0x2f7d5b, 0xe0b73a, 0x2a8fbd, 0xd9d9d9, 0xe07a9a],
   normal:  [0x8a6d4b, 0x6b7a4a, 0xb59a6a, 0x7a4a3a, 0x5d7f8f, 0x9a9a9a],
 };
 function lookFor(type) {
@@ -369,10 +369,41 @@ function rmP(p) {
   S.remove(p.g); P.splice(P.indexOf(p), 1);
 }
 
+// ---- 빈자리 표시: 좌석마다 초록 패드(빈자리) / 노란 패드(할머니 양보 예약), 좌석 사이 구분선 ----
+let seatMarks = [];
+function buildSeatMarks() {
+  seatMarks.forEach(m => S.remove(m)); seatMarks = [];
+  for (const z of [-1.85, 1.85]) {
+    for (let x = -4.8; x <= 4.8; x += 2.4) { // 좌석 경계선
+      const d = box(.05, .025, .5, 0x1b3f7a, x, .66, z); seatMarks.push(d);
+    }
+  }
+  seats.forEach(s => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1.7, .03, .5),
+      new THREE.MeshBasicMaterial({ color: 0x3ddc84, transparent: true, opacity: .6, depthWrite: false, blending: THREE.AdditiveBlending }));
+    m.position.set(s.x, .67, Math.sign(s.z) * 1.85);
+    S.add(m); s.mark = m; seatMarks.push(m);
+    const tx = label(); tx.position.set(s.x, 1.35, Math.sign(s.z) * 1.85); tx.scale.set(1.0, .25, 1); // 떠 있는 '빈자리' 표시
+    S.add(tx); s.txt = tx; seatMarks.push(tx);
+  });
+}
+function updateSeatMarks() {
+  const t = performance.now() / 1000;
+  for (const s of seats) {
+    if (!s.mark) continue;
+    const empty = !s.occ || s.occ === 'res';
+    s.mark.visible = empty; s.txt.visible = empty;
+    s.txt.set(s.occ === 'res' ? '양보 예약' : '빈자리', s.occ === 'res' ? '#ffd43b' : '#3ddc84', '#06260f');
+    s.mark.material.color.set(s.occ === 'res' ? 0xffd43b : 0x3ddc84);
+    s.mark.material.opacity = .7 + .3 * Math.sin(t * 4 + s.x);
+  }
+}
+
 function resetPassengers() {
   P.slice().forEach(rmP);
   seats = [];
   for (const z of [-1.7, 1.7]) for (const x of XS) seats.push({ x, z, occ: null });
+  buildSeatMarks();
   const kinds = ['worker', 'student', 'normal', 'normal', 'worker', 'student'];
   seats.forEach((s, i) => { const p = mkP(kinds[i % 6], s.x, s.z); sitP(p, s); if (i === 2) p.stops = 1; });
   ajumma = mkP('ajumma', 3, .4);
@@ -451,6 +482,7 @@ function updatePassengers(dt, player, phase, pt) {
     p.mood = a ? (a.min >= 75 ? 'angry' : a.min >= 50 ? 'sigh' : 'glare') : 'neutral';
   }
   for (const p of P) animateP(p, dt, player);
+  updateSeatMarks();
   return { maxAnger, exploded };
 }
 
