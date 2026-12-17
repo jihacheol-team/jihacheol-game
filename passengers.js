@@ -119,7 +119,7 @@ loadAssets();
 
 // ---- 얼굴(표정): 머리에 투명 캔버스 텍스처를 곡면으로 덮는다 ----
 const FACE_W = 512, FACE_H = 448;
-function drawFace(ctx, name) {
+function drawFace(ctx, name, fem) {
   const W = FACE_W, H = FACE_H;
   ctx.clearRect(0, 0, W, H);
   const ex = [W * .3, W * .7], ey = H * .44, ew = W * .095, eh = H * .075;
@@ -147,21 +147,25 @@ function drawFace(ctx, name) {
       ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(x, ey + e.look * eh * .4, ew * .3, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + ew * .2, ey + e.look * eh * .4 - ew * .2, ew * .12, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-      ctx.strokeStyle = '#3a2a24'; ctx.lineWidth = 6; ctx.beginPath();
+      ctx.strokeStyle = '#3a2a24'; ctx.lineWidth = fem ? 8 : 6; ctx.beginPath();
       if (e.lid) { ctx.moveTo(x - ew, cut + 2); ctx.lineTo(x + ew, cut + 2); }   // 반쯤 감은 눈꺼풀 선
       else ctx.ellipse(x, ey, ew, h, 0, Math.PI * 1.05, Math.PI * 1.95);
       ctx.stroke();
+      if (fem) { // 속눈썹 꼬리
+        ctx.lineWidth = 6; ctx.beginPath(); const lx = x + side * ew, ly = e.lid ? cut + 2 : ey - h * .2;
+        ctx.moveTo(lx, ly); ctx.lineTo(lx + side * 14, ly - 12); ctx.stroke();
+      }
     }
     // 눈썹: brow[0]=안쪽이 내려가는 정도(+찡그림), brow[1]=전체 높이
     const by = H * .33 - e.brow[1] * 12 + (e.brow[0] < 0 ? e.brow[0] * 10 : 0);
     const inner = by + e.brow[0] * 22, outer = by - e.brow[0] * 6;
-    ctx.strokeStyle = '#2a1d17'; ctx.lineWidth = 10; ctx.beginPath();
+    ctx.strokeStyle = '#2a1d17'; ctx.lineWidth = fem ? 7 : 10; ctx.beginPath();
     ctx.moveTo(x + side * ew * 1.5, outer); ctx.lineTo(x - side * ew * 1.3, inner); ctx.stroke();
   });
   ctx.strokeStyle = 'rgba(150,95,70,.55)'; ctx.lineWidth = 6; ctx.beginPath(); // 코
   ctx.moveTo(W * .5, H * .52); ctx.quadraticCurveTo(W * .47, H * .62, W * .5, H * .64); ctx.quadraticCurveTo(W * .53, H * .65, W * .55, H * .62); ctx.stroke();
   const my = H * .76, mw = W * .12;
-  ctx.strokeStyle = '#8a3a3a'; ctx.fillStyle = '#6b2a2a'; ctx.lineWidth = 7; ctx.beginPath();
+  ctx.strokeStyle = fem ? '#c2506a' : '#8a3a3a'; ctx.fillStyle = fem ? '#b0405a' : '#6b2a2a'; ctx.lineWidth = fem ? 11 : 7; ctx.beginPath();
   if (e.mouth === 'flat') { ctx.moveTo(W * .5 - mw, my); ctx.quadraticCurveTo(W * .5, my + 4, W * .5 + mw, my); ctx.stroke(); }
   else if (e.mouth === 'smile') { ctx.moveTo(W * .5 - mw, my - 4); ctx.quadraticCurveTo(W * .5, my + 22, W * .5 + mw, my - 4); ctx.stroke(); }
   else if (e.mouth === 'frown') { ctx.moveTo(W * .5 - mw, my + 8); ctx.quadraticCurveTo(W * .5, my - 14, W * .5 + mw, my + 8); ctx.stroke(); }
@@ -169,17 +173,18 @@ function drawFace(ctx, name) {
 }
 // 표정마다 재질 1개를 모든 승객이 공유한다
 const FACE_MATS = {};
-function faceMat(name) {
-  if (FACE_MATS[name]) return FACE_MATS[name];
+function faceMat(name, fem) {
+  const key = name + (fem ? 'F' : '');
+  if (FACE_MATS[key]) return FACE_MATS[key];
   const cv = document.createElement('canvas'); cv.width = FACE_W; cv.height = FACE_H;
-  drawFace(cv.getContext('2d'), name);
+  drawFace(cv.getContext('2d'), name, fem);
   const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 4;
-  return FACE_MATS[name] = new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  return FACE_MATS[key] = new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 }
 // 표정 바꾸기: setFace(승객, 'neutral'|'glare'|'sigh'|'angry'|'sleep'|'happy')
 function setFace(p, name) {
   if (!p.face || p.faceName === name) return;
-  p.face.material = faceMat(name); p.faceName = name;
+  p.face.material = faceMat(name, p.look.female); p.faceName = name;
 }
 
 // ---- 승객 외모 (종류별 옷 색은 TYPES.c) ----
@@ -187,19 +192,27 @@ const SKINS = [0xf1c9a5, 0xe8b894, 0xd9a07c, 0xc68e6a, 0xf5d5bd];
 const HAIRS = [0x1c1612, 0x2a1d17, 0x3b2a20, 0x4a3426];
 const PANTS = [0x24262c, 0x2b2b33, 0x1f2a3d, 0x3a3a3a];
 const pick = a => a[Math.floor(Math.random() * a.length)];
-// 종류별 옷 색 후보 (아줌마=보라, 할머니=회색은 알아보기 쉽게 고정)
+// 종류별 옷 색 후보 (아줌마=보라, 할머니=회색은 알아보기 쉽게 고정, 보라색은 다른 승객에게 쓰지 않는다)
 const JACKETS = {
   worker:  [0x444b55, 0x2f3a4f, 0x1f1f24, 0x5a5f66, 0x3b4a3f],
   student: [0x1f3a68, 0xc2453b, 0x2f7d5b, 0xe0b73a, 0x2a8fbd, 0xd9d9d9, 0xe07a9a],
   normal:  [0x8a6d4b, 0x6b7a4a, 0xb59a6a, 0x7a4a3a, 0x5d7f8f, 0x9a9a9a],
 };
+const JACKETS_F = {
+  worker:  [0x3d4a63, 0x2f3a4f, 0xb08a8a, 0x4f6f6a, 0x1f1f24],
+  student: [0xe07a9a, 0xf0c542, 0x6bbf9a, 0x8ec1e8, 0xffffff, 0xc2453b],
+  normal:  [0xb59a6a, 0x9a6a6a, 0x6b8a7a, 0xd9b99a, 0x7a8fa8],
+};
+const HAIRS_F = HAIRS.concat([0x6a4a2a, 0x8a5a2a]);
 function lookFor(type) {
   const t = TYPES[type];
-  const L = { jacket: pick(JACKETS[type] || [t.c]), skin: pick(SKINS), hair: pick(HAIRS), pants: pick(PANTS), shirt: pick([0xf4f4f4, 0xe9e9e6, 0xcfe0f0, 0xf0e2d0]),
-    shoes: pick([0x1a1a1a, 0x3a2a20, 0xdddddd]), scale: .9 + Math.random() * .12, hairStyle: 'short', hairLine: .5 + Math.random() * .22, pack: null };
-  if (type === 'student') { L.pants = pick([0x2c4a7a, 0x24262c, 0x5a5a5a, 0x7a6a50]); L.shirt = pick([0xd94a4a, 0xf0c542, 0x6bbf59, 0xffffff]); L.hair = pick(HAIRS.concat([0x6a4a2a, 0x8a6a3a])); L.scale = .88 + Math.random() * .12; if (Math.random() < .75) L.pack = pick([0x222222, 0xb23a3a, 0x2f6f4f, 0x3a5fa8, 0xd4a020]); }
-  if (type === 'ajumma') { L.jacket = t.c; L.hairStyle = 'perm'; L.hair = 0x3a2418; L.scale = .9; L.shirt = 0xf0d9e8; }
-  if (type === 'granny') { L.jacket = t.c; L.hairStyle = 'bun'; L.hair = 0xd9d9d9; L.scale = .85; L.shirt = 0xe8dfd0; L.pants = 0x4a4540; }
+  const female = type === 'ajumma' || type === 'granny' || Math.random() < .45;
+  const L = { female, jacket: pick((female ? JACKETS_F : JACKETS)[type] || [t.c]), skin: pick(SKINS), hair: pick(female ? HAIRS_F : HAIRS), pants: pick(PANTS), shirt: pick([0xf4f4f4, 0xe9e9e6, 0xcfe0f0, 0xf0e2d0]),
+    shoes: pick([0x1a1a1a, 0x3a2a20, 0xdddddd]), scale: .9 + Math.random() * .12, sx: 1, sz: 1, hairStyle: 'short', hairLine: .5 + Math.random() * .22, pack: null };
+  if (female) { L.scale = .86 + Math.random() * .08; L.sx = .88; L.sz = .93; L.hairStyle = pick(['long', 'long', 'bob', 'pony']); L.hairLine = .42 + Math.random() * .12; } // 어깨·몸통을 좁게
+  if (type === 'student') { L.pants = pick([0x2c4a7a, 0x24262c, 0x5a5a5a, 0x7a6a50]); L.shirt = pick([0xd94a4a, 0xf0c542, 0x6bbf59, 0xffffff]); L.scale *= .97; if (Math.random() < .75) L.pack = pick([0x222222, 0xb23a3a, 0x2f6f4f, 0x3a5fa8, 0xd4a020]); }
+  if (type === 'ajumma') { L.jacket = t.c; L.hairStyle = 'perm'; L.hair = 0x3a2418; L.scale = .88; L.shirt = 0xf0d9e8; }
+  if (type === 'granny') { L.jacket = t.c; L.hairStyle = 'bun'; L.hair = 0xd9d9d9; L.scale = .83; L.shirt = 0xe8dfd0; L.pants = 0x4a4540; }
   return L;
 }
 
@@ -246,10 +259,13 @@ function addJacket(model, look) {
 
 function addHead(model, look) {
   const H = BASE.head, hairMat = lambert(look.hair);
-  const f = new THREE.Mesh(new THREE.SphereGeometry(.5, 40, 24, Math.PI / 2 - .95, 1.9, Math.PI * .24, Math.PI * .5), faceMat('neutral'));
+  const f = new THREE.Mesh(new THREE.SphereGeometry(.5, 40, 24, Math.PI / 2 - .95, 1.9, Math.PI * .24, Math.PI * .5), faceMat('neutral', look.female));
   f.scale.set(H.sz.x * 1.04, H.sz.y * 1.03, H.sz.z * 1.12); f.position.copy(H.c);
   attachToBone(model, 'Head', f);
   const extra = (rx, ry, rz, ox, oy, oz) => ball(model, 'Head', H.c.clone().add(new THREE.Vector3(ox * H.sz.x, oy * H.sz.y, oz * H.sz.z)), rx * H.sz.x, ry * H.sz.y, rz * H.sz.z, hairMat);
+  if (look.hairStyle === 'long') extra(.6, .85, .5, 0, -.38, -.32);          // 긴 머리 (어깨까지)
+  if (look.hairStyle === 'bob') extra(.62, .5, .55, 0, -.02, -.18);           // 단발
+  if (look.hairStyle === 'pony') extra(.16, .5, .16, 0, -.2, -.62);           // 묶은 머리
   if (look.hairStyle === 'perm') extra(.62, .42, .62, 0, .3, -.05);          // 아줌마 파마
   if (look.hairStyle === 'bun') extra(.17, .17, .17, 0, .38, -.5);            // 할머니 쪽
   return f;
@@ -265,7 +281,7 @@ function addPack(model, look) {
 // 승객 1명의 3D 몸 만들기: 뼈대 복제 + 정점 색 + 재킷 + 머리/얼굴
 function buildFigure(look) {
   const model = THREE.SkeletonUtils.clone(BASE.scene);
-  model.scale.setScalar(look.scale);
+  model.scale.set(look.scale * look.sx, look.scale, look.scale * look.sz);   // 여자는 어깨·몸통이 더 좁다
   const col = {}; ['skin', 'hair', 'shirt', 'pants', 'shoes'].forEach(k => col[k] = new THREE.Color(look[k]));
   let idx = 0;
   model.traverse(o => {
@@ -326,7 +342,7 @@ function placeP(p) {
   const sc = p.look.scale, S0 = BASE.sit;
   if (p.seat) {
     const s = p.seat, dir = s.z > 0 ? -1 : 1;
-    p.g.position.set(s.x - S0.px * sc, .73 - S0.py * sc, Math.sign(s.z) * 1.85 - dir * S0.pz * sc);
+    p.g.position.set(s.x - S0.px * sc * p.look.sx, .73 - S0.py * sc, Math.sign(s.z) * 1.85 - dir * S0.pz * sc * p.look.sz);
     p.tag.position.y = S0.headY * sc + .3;
   } else {
     p.g.position.y = 0;
