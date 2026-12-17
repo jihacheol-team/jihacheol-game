@@ -12,6 +12,7 @@ const TYPES = {
   normal:  { n: '승객', c: 0x8a6d4b },
   ajumma:  { n: '경쟁자 아줌마', c: 0x8e3fb5 },
   granny:  { n: '할머니', c: 0xb0a8a0 },
+  college: { n: '대학생', c: 0x4a5a7a },      // 큰 백팩, 폰 보다가 막판에 내림 (단서가 늦게 뜸)
   sleeper: { n: '😴 자는 승객', c: 0x6b7a4a },   // 이어폰 끼고 자다가 내릴 역에서 갑자기 깨서 뛰어 내림 (단서 없음)
 };
 
@@ -20,11 +21,13 @@ const CLUES = {
   worker:  ['📱 폰 넣는 중', '💼 서류가방 챙김', '⌚ 시계 확인', '👔 옷매무새 정리'],
   student: ['🎒 가방 챙김', '📖 책 덮는 중', '🎧 이어폰 감는 중', '👀 창밖 확인'],
   normal:  ['👀 창밖 확인', '🧥 옷 여미는 중', '🛍 짐 챙김', '⌚ 시계 확인'],
+  college: ['📱 폰 넣는 중', '🎒 백팩 메는 중', '☕ 커피 챙김', '💻 노트북 접는 중'],
 };
 // 낚시(안 내리는데 단서를 보여줌) 확률과 설정 — 밸런스는 여기서 조절
-const FISH = { student: .4, worker: .06, normal: .06 };  // 정거장마다 낚시할 확률
+const FISH = { student: .4, college: .15, worker: .06, normal: .06 };  // 정거장마다 낚시할 확률
 const FAKE_TELL = .5;                                       // 낚시 단서에 '…?'가 붙을 확률 (낮출수록 구분이 어려움)
 const CLUE_DELAY = 3;                                       // 달리는 중 몇 초 뒤부터 단서가 뜨는지
+const CLUE_DELAY_BY = { college: 6.5 };                     // 종류별 예외: 대학생은 폰만 보다가 내리기 직전에야 움직인다
 
 // 화내는 단계 (대사 바꾸려면 여기만 수정)
 const ANGER = [
@@ -215,6 +218,8 @@ const JACKETS_F = {
   student: [0xe07a9a, 0xf0c542, 0x6bbf9a, 0x8ec1e8, 0xffffff, 0xc2453b],
   normal:  [0xb59a6a, 0x9a6a6a, 0x6b8a7a, 0xd9b99a, 0x7a8fa8],
 };
+JACKETS.college = [0x4a5a7a, 0x8a8f99, 0x2f4f3f, 0xc9b79c, 0x1f2a44, 0x7a5a4a];
+JACKETS_F.college = [0x8a8f99, 0xc9a0a0, 0x7a9a9a, 0xc9b79c, 0x4a5a7a, 0xd9c9a0];
 JACKETS.sleeper = JACKETS.normal; JACKETS_F.sleeper = JACKETS_F.normal;
 const HAIRS_F = HAIRS.concat([0x6a4a2a, 0x8a5a2a]);
 function lookFor(type) {
@@ -224,6 +229,7 @@ function lookFor(type) {
     shoes: pick([0x1a1a1a, 0x3a2a20, 0xdddddd]), scale: .9 + Math.random() * .12, sx: 1, sz: 1, hairStyle: 'short', hairLine: .5 + Math.random() * .22, pack: null };
   if (female) { L.scale = .86 + Math.random() * .08; L.sx = .88; L.sz = .93; L.hairStyle = pick(['long', 'long', 'bob', 'pony']); L.hairLine = .42 + Math.random() * .12; } // 어깨·몸통을 좁게
   if (type === 'sleeper') L.earbuds = true;
+  if (type === 'college') { L.pants = pick([0x2c4a7a, 0x24262c, 0x7a6a50]); L.pack = pick([0x222222, 0x3a5fa8, 0x6a6a6a, 0x2f6f4f]); L.packBig = true; L.shirt = pick([0xffffff, 0xcfe0f0, 0xd9d9d9]); }
   if (type === 'student') { L.pants = pick([0x2c4a7a, 0x24262c, 0x5a5a5a, 0x7a6a50]); L.shirt = pick([0xd94a4a, 0xf0c542, 0x6bbf59, 0xffffff]); L.scale *= .97; if (Math.random() < .75) L.pack = pick([0x222222, 0xb23a3a, 0x2f6f4f, 0x3a5fa8, 0xd4a020]); }
   if (type === 'ajumma') { L.jacket = t.c; L.hairStyle = 'perm'; L.hair = 0x3a2418; L.scale = .88; L.shirt = 0xf0d9e8; }
   if (type === 'granny') { L.jacket = t.c; L.hairStyle = 'bun'; L.hair = 0xd9d9d9; L.scale = .83; L.shirt = 0xe8dfd0; L.pants = 0x4a4540; }
@@ -288,8 +294,9 @@ function addHead(model, look) {
 
 function addPack(model, look) {
   const tb = BASE.jacket.torso, c = tb.getCenter(new THREE.Vector3()), s = tb.getSize(new THREE.Vector3());
-  const m = new THREE.Mesh(new THREE.BoxGeometry(s.x * .85, .46, .2), lambert(look.pack));
-  m.position.set(c.x, c.y + .02, tb.min.z - .13);
+  const big = look.packBig;   // 대학생 백팩은 더 크다
+  const m = new THREE.Mesh(new THREE.BoxGeometry(s.x * (big ? 1.0 : .85), big ? .62 : .46, big ? .3 : .2), lambert(look.pack));
+  m.position.set(c.x, c.y + (big ? .0 : .02), tb.min.z - (big ? .17 : .13));
   attachToBone(model, 'spine_02', m);
 }
 
@@ -436,7 +443,7 @@ function resetPassengers() {
   seats = [];
   for (const z of [-1.7, 1.7]) for (const x of XS) seats.push({ x, z, occ: null });
   buildSeatMarks();
-  const kinds = ['worker', 'student', 'normal', 'sleeper', 'worker', 'student'];
+  const kinds = ['worker', 'college', 'normal', 'sleeper', 'worker', 'student'];
   seats.forEach((s, i) => { const p = mkP(kinds[i % 6], s.x, s.z); sitP(p, s); if (i === 2) p.stops = 1; });
   ajumma = mkP('ajumma', 3, .4);
   granny = null;
@@ -447,7 +454,7 @@ function onArrive(station, playerX) {
   for (const p of P.slice()) if (p.state === 'seated' && p.stops <= 1) { standP(p); p.state = 'leave'; p.bub.set(p.type === 'sleeper' ? '어?! 여기 어디야!!' : ''); p.rush = p.type === 'sleeper'; }
   const n = 1 + Math.floor(Math.random() * 2);
   for (let i = 0; i < n; i++) {
-    const k = Math.random() < .12 ? 'sleeper' : ['worker', 'student', 'normal'][Math.floor(Math.random() * 3)];
+    const k = Math.random() < .12 ? 'sleeper' : ['worker', 'student', 'normal', 'college'][Math.floor(Math.random() * 4)];
     const p = mkP(k, Math.random() < .5 ? -8.6 : 8.6, 0);
     p.state = 'board'; p.delay = 1 + Math.random() * 1.5;
   }
@@ -507,7 +514,7 @@ function updatePassengers(dt, player, phase, pt) {
     let b = '', bg = '#fff';
     const a = ANGER.find(s => p.anger > s.min);
     if (a) { b = a.text; bg = a.bg; }
-    else if (phase === 'move' && pt > CLUE_DELAY) b = clueText(p);
+    else if (phase === 'move' && pt > (CLUE_DELAY_BY[p.type] || CLUE_DELAY)) b = clueText(p);
     p.bub.set(b, bg);
     p.mood = a ? (a.min >= 75 ? 'angry' : a.min >= 50 ? 'sigh' : 'glare') : (p.type === 'sleeper' ? 'sleep' : 'neutral');
   }
