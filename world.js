@@ -122,6 +122,52 @@ function slab(xc, len, z0, y0, z1, y1, s, m, off = 0) {
   o.translateZ(off);
   S.add(o); return o;
 }
+
+// ---- 둥근 모양 도구 ----
+function rr(p, x, y, w, h, r) { // p(Shape/Path)에 둥근 사각형. (x,y) = 왼쪽 아래
+  r = Math.min(r, w / 2, h / 2);
+  p.moveTo(x + r, y); p.lineTo(x + w - r, y); p.quadraticCurveTo(x + w, y, x + w, y + r);
+  p.lineTo(x + w, y + h - r); p.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  p.lineTo(x + r, y + h); p.quadraticCurveTo(x, y + h, x, y + h - r);
+  p.lineTo(x, y + r); p.quadraticCurveTo(x, y, x + r, y);
+  return p;
+}
+const rgeoCache = {};
+function rboxGeo(w, h, d, r) { // 모서리가 둥근 상자 (가운데 기준)
+  const key = [w, h, d, r].join();
+  if (rgeoCache[key]) return rgeoCache[key];
+  const b = Math.min(r, d / 2 - .001, w / 2 - .002, h / 2 - .002);
+  const iw = w - 2 * b, ih = h - 2 * b;
+  const sh = rr(new THREE.Shape(), -iw / 2, -ih / 2, iw, ih, Math.min(r * .6, iw / 2, ih / 2));
+  const g = new THREE.ExtrudeGeometry(sh, { depth: d - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 4, curveSegments: 5 });
+  g.translate(0, 0, -(d - 2 * b) / 2);
+  return rgeoCache[key] = g;
+}
+function rbox(w, h, d, r, m, x, y, z, p = S) {
+  const o = new THREE.Mesh(rboxGeo(w, h, d, r), m);
+  o.position.set(x, y, z); p.add(o); return o;
+}
+// 둥근 구멍(창문)이 뚫린 판. 판은 xy 평면, 두께 d, z = 두께 가운데. holes = [[cx, cy, w, h, r], ...]
+function holed(x0, x1, y0, y1, holes, d, m, z, p = S) {
+  const sh = new THREE.Shape();
+  sh.moveTo(x0, y0); sh.lineTo(x1, y0); sh.lineTo(x1, y1); sh.lineTo(x0, y1); sh.lineTo(x0, y0);
+  for (const [cx, cy, w, h, r] of holes) sh.holes.push(rr(new THREE.Path(), cx - w / 2, cy - h / 2, w, h, r));
+  const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false, curveSegments: 8 });
+  g.translate(0, 0, z - d / 2);
+  const o = new THREE.Mesh(g, m); p.add(o); return o;
+}
+function gasket(cx, cy, w, h, r, t, d, m, z, p = S) { // 둥근 테두리 (창문 고무 패킹)
+  const sh = rr(new THREE.Shape(), cx - w / 2 - t, cy - h / 2 - t, w + 2 * t, h + 2 * t, r + t);
+  sh.holes.push(rr(new THREE.Path(), cx - w / 2, cy - h / 2, w, h, r));
+  const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false, curveSegments: 8 });
+  g.translate(0, 0, z - d / 2);
+  const o = new THREE.Mesh(g, m); p.add(o); return o;
+}
+function tube(pts, r, m, closed = false, p = S, seg = 64) { // 구부러진 파이프
+  const c = new THREE.CatmullRomCurve3(pts.map(a => new THREE.Vector3(...a)), closed, 'catmullrom', .25);
+  const o = new THREE.Mesh(new THREE.TubeGeometry(c, seg, r, 10, closed), m);
+  p.add(o); return o;
+}
 const wallFace = s => s > 0 ? 'nz' : 'pz'; // 양쪽 벽이 통로(가운데)를 바라보는 방향
 
 // ---- 역 정보 (신림 → 강남, 2호선 내선순환) ----
@@ -145,18 +191,37 @@ const floorTex = ctex(512, 512, (g, w, h) => {
   g.fillStyle = '#8e908b'; g.fillRect(0, 0, w, h);
   speckle(g, w, h, 9000, ['#6c6e6a', '#b6b8b2', '#a39c8d', '#5a5c58']);
 }, 8, 2);
-function fabric(g, w, h) {
+function fabric(g, w, h) { // 좌석 모켓 천 (색은 재질 색으로 입힘)
   g.fillStyle = '#d6d6d6'; g.fillRect(0, 0, w, h);
-  speckle(g, w, h, 7000, ['#b9b9b9', '#f0f0f0', '#a5a5a5'], 1.2);
-  g.fillStyle = 'rgba(255,255,255,.28)';
-  for (let y = 6; y < h; y += 14) for (let x = (y / 14 % 2) * 7; x < w; x += 14) g.fillRect(x, y, 4, 4);
-  g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(0, 0, 4, h); g.fillRect(w - 4, 0, 4, h); // 좌석 사이 이음매
-  const gr = g.createLinearGradient(0, 0, w, 0); // 엉덩이 자리 오목한 느낌
-  gr.addColorStop(0, 'rgba(0,0,0,.12)'); gr.addColorStop(.5, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.12)');
-  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  speckle(g, w, h, 9000, ['#b4b4b4', '#f2f2f2', '#a0a0a0'], 1.1);
+  g.fillStyle = 'rgba(255,255,255,.22)';
+  for (let y = 4; y < h; y += 10) for (let x = (y / 10 % 2) * 5; x < w; x += 10) g.fillRect(x, y, 3, 3);
 }
-const seatTex = ctex(256, 256, fabric, 6, 1);
-const prioTex = ctex(256, 256, fabric, 2, 1);
+// 텍스처 좌표가 실제 길이(1 = 1m)라서 repeat = 1m에 무늬 몇 번
+const fabricTex = ctex(256, 256, fabric, 2.5, 2.5);
+const quiltTex = ctex(256, 256, (g, w, h) => { // 등받이: 가로 누빔선
+  fabric(g, w, h);
+  for (let y = 0; y < h; y += 64) {
+    g.fillStyle = 'rgba(0,0,0,.38)'; g.fillRect(0, y, w, 4);
+    g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(0, y + 4, w, 3);
+    g.fillStyle = 'rgba(0,0,0,.25)'; for (let x = 0; x < w; x += 8) g.fillRect(x, y + 10, 4, 1.5); // 박음질
+  }
+}, 2.5, 2.5);
+const grillTex = ctex(64, 64, (g, w, h) => { // 좌석 아래 히터 통풍구
+  g.fillStyle = '#6a6e72'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#1e2022';
+  for (let y = 8; y < h; y += 16) for (let x = 4; x < w; x += 32) g.fillRect(x, y, 24, 5);
+}, 12, 12);
+const aoTex = ctex(64, 64, (g, w, h) => { // 바닥 그림자 (한쪽이 진함)
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
+const aoRoundTex = ctex(64, 64, (g, w, h) => { // 동그란 그림자
+  const gr = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
 const ventTex = ctex(512, 128, (g, w, h) => {
   g.fillStyle = '#eceeed'; g.fillRect(0, 0, w, h);
   g.fillStyle = '#c5c9cb'; g.fillRect(0, 44, w, 40);
@@ -217,11 +282,67 @@ const stationAds = ADS.map((_, i) => basic(0xffffff, ctex(512, 226, (g, w, h) =>
 pl(22, 4.6, lam(0xffffff, floorTex), 0, 0, 0, 'up'); // 바닥
 pl(22, 1.7, new THREE.MeshLambertMaterial({ map: ventTex, emissive: 0x6a6c6c, emissiveMap: ventTex }), 0, 2.5, 0, 'down'); // 천장 가운데 (환기구)
 
-const seatMat = lam(0x3d66b5, seatTex), prioMat = lam(0xd9603b, prioTex);
-const heaterMat = lam(0x55595d);
-const ringGeo = new THREE.TorusGeometry(.065, .013, 6, 3); ringGeo.rotateZ(Math.PI / 2); // 세모 손잡이
-const strapGeo = new THREE.BoxGeometry(.03, .2, .01);
-const ringMat = lam(0xf4f4f0), strapMat = lam(0x9a9ea2);
+// 좌석 재질: [방석, 가운데 누빔 패드, 등받이]
+const SEAT_BLUE = [lam(0x3d66b5, fabricTex), lam(0x2f5297, fabricTex), lam(0x3d66b5, quiltTex)];
+const SEAT_PRIO = [lam(0xd9603b, fabricTex), lam(0xb94a2d, fabricTex), lam(0xd9603b, quiltTex)];
+const heaterMat = lam(0xffffff, grillTex);
+const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false });
+const aoRoundMat = new THREE.MeshBasicMaterial({ map: aoRoundTex, transparent: true, depthWrite: false });
+const ringGeo = (() => { // 세모 손잡이 (모서리가 둥근 삼각형 고리)
+  const A = [0, .072], B = [-.07, -.05], Cc = [.07, -.05];
+  const P = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 0];
+  const pts = [P(A, B, .2), P(B, A, .2), P(B, Cc, .2), P(Cc, B, .2), P(Cc, A, .2), P(A, Cc, .2)].map(a => new THREE.Vector3(...a));
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'catmullrom', .3), 48, .012, 8, true);
+})();
+const gripGeo = new THREE.CylinderGeometry(.017, .017, .1, 10); gripGeo.rotateZ(Math.PI / 2); // 손잡이 아래 고무 그립
+const strapGeo = rboxGeo(.034, .2, .012, .005);
+const buckleGeo = rboxGeo(.044, .03, .022, .008);
+const clampGeo = new THREE.CylinderGeometry(.027, .027, .055, 12); clampGeo.rotateZ(Math.PI / 2);
+const ringMat = lam(0xf4f4f0), strapMat = lam(0x8d9296), gripMat = lam(0x2b2d30);
+
+function decal(w, h, m, x, z, rotZ = 0) { // 바닥에 깔리는 그림자
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+  o.position.set(x, .003, z); o.rotation.set(-Math.PI / 2, 0, rotZ); o.renderOrder = 1; S.add(o); return o;
+}
+function pole(x, z, y0 = 0, y1 = 2.38) { // 세로 봉 + 바닥·천장 받침
+  cyl(.022, y1 - y0, M.steel, x, (y0 + y1) / 2, z, 'y', S, 16);
+  cyl(.05, .02, M.steel, x, y0 + .01, z, 'y', S, 20);
+  cyl(.035, .04, M.steel, x, y0 + .04, z, 'y', S, 16);
+  cyl(.045, .03, M.steel, x, y1 - .015, z, 'y', S, 20);
+  if (y0 === 0) decal(.35, .35, aoRoundMat, x, z);
+}
+// 한 사람 자리: 방석(위가 .645), 누빔 패드, 등받이, 허리 받침, 받침판
+function seatUnit(x, w, s, mats) {
+  const [cm, pm, bm] = mats;
+  rbox(w, .15, .58, .065, cm, x, .57, 1.86 * s);
+  rbox(w - .24, .014, .4, .006, pm, x, .645, 1.87 * s);
+  const b = rbox(w, .52, .11, .05, bm, x, .91, 2.16 * s); b.rotation.x = .1 * s;
+  const l = rbox(w - .18, .2, .06, .03, bm, x, .8, 2.09 * s); l.rotation.x = .1 * s;
+  rbox(w - .02, .03, .52, .012, M.brushed, x, .48, 1.9 * s);
+}
+function bench(x0, x1, s, mats, n) { // n자리 긴 의자 + 히터 + 끝 덮개 + 바닥 그림자
+  const w = (x1 - x0) / n;
+  for (let i = 0; i < n; i++) seatUnit(x0 + w * (i + .5), w - .06, s, mats);
+  rbox(x1 - x0 - .1, .26, .34, .04, heaterMat, (x0 + x1) / 2, .26, 2.08 * s);
+  for (const x of [x0, x1]) rbox(.03, .24, .6, .012, M.brushed, x, .52, 1.88 * s);
+  decal(x1 - x0 + .2, .95, aoMat, (x0 + x1) / 2, 1.85 * s, s > 0 ? Math.PI : 0);
+}
+// 좌석 끝 칸막이: 둥글게 구부린 스테인리스 틀 + 유리
+function partition(x, s) {
+  const zs = z => z * s;
+  tube([[x, .38, zs(2.28)], [x, .38, zs(1.66)], [x, .44, zs(1.55)], [x, .56, zs(1.51)], [x, 1.32, zs(1.51)], [x, 1.44, zs(1.55)], [x, 1.5, zs(1.66)], [x, 1.5, zs(2.28)]], .019, M.steel);
+  const g = new THREE.Mesh(new THREE.ShapeGeometry(rr(new THREE.Shape(), -.33, -.5, .66, 1.0, .08), 6), M.glass);
+  g.position.set(x, .94, zs(1.91)); g.rotation.y = Math.PI / 2; S.add(g);
+  for (const y of [.38, 1.5]) cyl(.03, .03, M.steel, x, y, zs(2.27), 'z', S, 12); // 벽 고정쇠
+}
+function strap(x, y, z) { // 손잡이 하나: 봉 고정쇠, 끈, 버클, 세모 고리, 그립
+  const add = (geo, m, yy) => { const o = new THREE.Mesh(geo, m); o.position.set(x, yy, z); S.add(o); return o; };
+  add(clampGeo, gripMat, 1.95);
+  const st = add(strapGeo, strapMat, y + .19); st.scale.y = (1.93 - (y + .1)) / .2; st.position.y = (1.93 + y + .1) / 2;
+  add(buckleGeo, gripMat, y + .1);
+  add(ringGeo, ringMat, y);
+  add(gripGeo, gripMat, y - .05);
+}
 const ledTex = ctex(1024, 128);
 const ledMat = basic(0xffffff, ledTex);
 const mapTex = { 1: ctex(1024, 300), '-1': ctex(1024, 300) };
@@ -242,11 +363,10 @@ const prioSign = basic(0xffffff, ctex(512, 128, (g, w, h) => {
 // 문 한 짝 (가운데에서 양쪽으로 열림)
 function leaf(p, w, h, z, face, sticker) {
   const g = new THREE.Group(); p.add(g);
-  bx(w, h * .53, .04, M.steel, 0, h * .265, z, g);
-  bx(w, h * .08, .04, M.steel, 0, h * .96, z, g);
-  bx(.07, h * .39, .04, M.steel, -w / 2 + .035, h * .725, z, g);
-  bx(.07, h * .39, .04, M.steel, w / 2 - .035, h * .725, z, g);
-  pl(w - .14, h * .39, M.glass, 0, h * .725, z, face, g);
+  holed(-w / 2, w / 2, 0, h, [[0, h * .725, w - .16, h * .38, .07]], .04, M.steel, z, g); // 둥근 창이 뚫린 문짝
+  gasket(0, h * .725, w - .16, h * .38, .07, .016, .048, M.rubber, z, g);
+  pl(w - .12, h * .4, M.glass, 0, h * .725, z, face, g);
+  for (const y of [h * .06, h * .3]) bx(w - .02, .008, .042, M.brushed, 0, y, z, g); // 아래쪽 띠
   if (sticker) pl(.3, .11, stickerMat, 0, h * .58, z + (face === 'nz' ? -.025 : .025), face, g);
   return g;
 }
@@ -254,16 +374,15 @@ const doorLeaves = []; // { g, x0, o }
 
 for (const s of [-1, 1]) {
   const z = 2.3 * s, f = wallFace(s);
-  // 가운데 벽 (창문 3개)
+  // 가운데 벽: 모서리가 둥근 창문 3개, 고무 패킹, 창 아래 턱
   bx(15.9, .98, .05, M.panel, 0, .49, z);
-  bx(15.9, .17, .05, M.panel, 0, 1.965, z);
-  for (const e of [-1, 1]) bx(.85, .9, .05, M.panel, 7.525 * e, 1.43, z); // 문 주머니
-  for (const e of [-1, 1]) bx(.25, .9, .05, M.panel, 2.408 * e, 1.43, z); // 창 기둥
-  bx(14.2, .025, .08, M.brushed, 0, .99, 2.27 * s); // 창틀
-  for (const cx of [-4.817, 0, 4.817]) {
-    pl(4.567, .9, M.glass, cx, 1.43, 2.31 * s, f);
-    bx(4.567, .03, .03, M.rubber, cx, 1.875, 2.285 * s); bx(4.567, .03, .03, M.rubber, cx, .985, 2.285 * s);
+  const WIN = [-4.817, 0, 4.817].map(cx => [cx, 1.43, 4.35, .8, .12]);
+  holed(-7.95, 7.95, .98, 2.05, WIN, .06, M.panel, z);
+  for (const [cx, cy, w, h, r] of WIN) {
+    gasket(cx, cy, w, h, r, .028, .07, M.rubber, z);
+    pl(w + .1, h + .1, M.glass, cx, cy, 2.32 * s, f);
   }
+  rbox(14.4, .025, .07, .01, M.brushed, 0, 1.0, 2.26 * s);
   // 위쪽 광고판 띠, 천장 비탈면, LED 조명 줄
   slab(0, 22, 2.3, 2.05, 1.95, 2.32, s, M.ceil);
   slab(0, 22, 1.95, 2.32, .85, 2.5, s, M.ceil);
@@ -275,47 +394,37 @@ for (const s of [-1, 1]) {
     slab(x, 2.15, 2.3 - .35 * .14, 2.05 + .27 * .14, 2.3 - .35 * .86, 2.05 + .27 * .86, s, carAds[(i + (s > 0 ? 0 : 3)) % 6], .004);
   }
 
-  // 좌석 (가운데 6자리), 히터, 등받이
-  bx(14.4, .15, .55, seatMat, 0, .57, 1.85 * s);
-  cyl(.075, 14.4, seatMat, 0, .565, 1.58 * s, 'x');
-  bx(14.2, .3, .42, heaterMat, 0, .2, 1.95 * s);
-  bx(14.2, .05, .5, M.brushed, 0, .47, 1.86 * s);
-  const back = bx(14.4, .56, .1, seatMat, 0, .9, 2.1 * s);
-  back.rotation.x = .07 * s;
-  // 칸막이 (유리 + 봉), 가운데 기둥
-  for (const e of [-1, 1]) {
-    cyl(.022, 2.38, M.steel, 7.3 * e, 1.19, 1.5 * s);
-    cyl(.022, .78, M.steel, 7.3 * e, 1.45, 1.89 * s, 'z');
-    pl(.75, 1.05, M.glass, 7.3 * e, .9, 1.89 * s, 'px');
-    cyl(.018, .75, M.steel, 7.3 * e, .37, 1.89 * s, 'z');
+  // 좌석 (가운데 6자리: game의 자리 x = -6 ~ 6, 2.4 간격에 맞춤)
+  bench(-7.2, 7.2, s, SEAT_BLUE, 6);
+  // 칸막이, 세로 봉
+  for (const e of [-1, 1]) { partition(7.3 * e, s); pole(7.3 * e, 1.5 * s); }
+  pole(0, 1.5 * s);
+  // 손잡이 봉 (천장에 매달림), 손잡이
+  cyl(.018, 14.6, M.steel, 0, 1.95, 1.5 * s, 'x', S, 16);
+  for (let x = -7.2; x <= 7.21; x += 2.4) {
+    cyl(.011, .42, M.steel, x, 2.16, 1.5 * s, 'y', S, 8);
+    cyl(.026, .05, M.steel, x, 1.95, 1.5 * s, 'x', S, 12);
   }
-  cyl(.022, 2.38, M.steel, 0, 1.19, 1.5 * s);
-  // 손잡이 봉, 손잡이, 선반
-  cyl(.018, 14.6, M.steel, 0, 1.95, 1.5 * s, 'x');
-  for (let x = -6.9, k = 0; x <= 6.95; x += .6, k++) {
-    const dy = k % 3 === 1 ? -.08 : 0; // 높이를 조금씩 다르게
-    const st = new THREE.Mesh(strapGeo, strapMat); st.position.set(x, 1.83 + dy / 2, 1.5 * s); st.scale.y = 1 - dy * 3; S.add(st);
-    const r = new THREE.Mesh(ringGeo, ringMat); r.position.set(x, 1.68 + dy, 1.5 * s); S.add(r);
+  for (let x = -6.9, k = 0; x <= 6.95; x += .6, k++) strap(x, k % 3 === 1 ? 1.6 : 1.68, 1.5 * s);
+  // 선반: 받침대 + 앞 봉 + 가는 봉
+  for (let x = -7.2; x <= 7.21; x += 2.4) {
+    tube([[x, 1.94, 2.28 * s], [x, 1.9, 2.15 * s], [x, 1.91, 1.95 * s], [x, 1.95, 1.88 * s]], .014, M.brushed, false, S, 16);
   }
-  for (const zz of [1.92, 2.0, 2.08, 2.16, 2.24]) cyl(.009, 14.4, M.steel, 0, 1.93, zz * s, 'x', S, 6);
-  for (let x = -7.2; x <= 7.21; x += 2.4) bx(.03, .05, .42, M.brushed, x, 1.92, 2.08 * s);
+  cyl(.016, 14.4, M.steel, 0, 1.95, 1.88 * s, 'x', S, 12);
+  for (const zz of [1.96, 2.04, 2.12, 2.2]) cyl(.008, 14.4, M.steel, 0, 1.915, zz * s, 'x', S, 6);
 
   // 객차 양 끝 (노약자석 쪽)
   for (const e of [-1, 1]) {
     const xc = 10.125 * e;
     bx(1.75, .98, .05, M.panel, xc, .49, z);
-    bx(1.75, .17, .05, M.panel, xc, 1.965, z);
-    bx(.75, .9, .05, M.panel, 9.625 * e, 1.43, z);
-    bx(.15, .9, .05, M.panel, 10.925 * e, 1.43, z);
-    pl(.85, .9, M.glass, 10.425 * e, 1.43, 2.31 * s, f);
-    bx(1.5, .15, .55, prioMat, 10.2 * e, .57, 1.85 * s);
-    cyl(.075, 1.5, prioMat, 10.2 * e, .565, 1.58 * s, 'x');
-    bx(1.5, .3, .42, heaterMat, 10.2 * e, .2, 1.95 * s);
-    const b = bx(1.5, .56, .1, prioMat, 10.2 * e, .9, 2.1 * s); b.rotation.x = .07 * s;
-    cyl(.022, 2.38, M.steel, 9.4 * e, 1.19, 1.5 * s);
-    cyl(.022, .78, M.steel, 9.4 * e, 1.45, 1.89 * s, 'z');
-    pl(.75, 1.05, M.glass, 9.4 * e, .9, 1.89 * s, 'px');
-    cyl(.018, 1.6, M.steel, 10.2 * e, 1.95, 1.5 * s, 'x');
+    const hole = [10.425 * e, 1.43, .72, .8, .1];
+    holed(Math.min(9.25 * e, 11 * e), Math.max(9.25 * e, 11 * e), .98, 2.05, [hole], .06, M.panel, z);
+    gasket(...hole, .028, .07, M.rubber, z);
+    pl(.82, .9, M.glass, hole[0], 1.43, 2.32 * s, f);
+    bench(Math.min(9.45 * e, 10.95 * e), Math.max(9.45 * e, 10.95 * e), s, SEAT_PRIO, 2);
+    partition(9.4 * e, s); pole(9.4 * e, 1.5 * s);
+    cyl(.018, 1.6, M.steel, 10.2 * e, 1.95, 1.5 * s, 'x', S, 16);
+    strap(10.0 * e, 1.66, 1.5 * s); strap(10.6 * e, 1.66, 1.5 * s);
     slab(10.15 * e, 1.5, 2.3 - .35 * .15, 2.05 + .27 * .15, 2.3 - .35 * .85, 2.05 + .27 * .85, s, prioSign, .004);
   }
 
@@ -323,8 +432,9 @@ for (const s of [-1, 1]) {
   for (const e of [-1, 1]) {
     const dx = 8.6 * e;
     bx(1.3, .15, .05, M.panel, dx, 1.975, z);
-    for (const o of [-1, 1]) bx(.06, 1.9, .1, M.steel, dx + o * .68, .95, z);
-    bx(1.42, .05, .1, M.steel, dx, 1.915, z);
+    for (const o of [-1, 1]) rbox(.07, 1.92, .1, .025, M.steel, dx + o * .685, .96, z);
+    rbox(1.44, .06, .1, .025, M.steel, dx, 1.92, z);
+    for (const o of [-1, 1]) pole(dx + o * .82, 2.12 * s, 0, 2.17); // 문 옆 손잡이 봉
     pl(1.3, .24, M.brushed, dx, .003, 2.2 * s, 'up');
     pl(1.3, .07, M.yellow, dx, .004, 2.03 * s, 'up');
     for (const o of [-1, 1]) {
@@ -333,7 +443,7 @@ for (const s of [-1, 1]) {
       bx(.025, 1.9, .05, M.rubber, -o * .32, .95, 0, g);
       doorLeaves.push({ g, x0: dx, o, w: .66 });
     }
-    bx(.92, .14, .04, M.dark, dx, 1.975, (2.3 - .04) * s);
+    rbox(.94, .15, .045, .02, M.dark, dx, 1.975, (2.3 - .04) * s);
     pl(.86, .1, ledMat, dx, 1.975, (2.3 - .065) * s, f);
     const lamp = bx(.05, .05, .03, basic(0x3a0a0a), dx + .55 * e * s, 1.975, (2.3 - .04) * s);
     lamps.push(lamp);
