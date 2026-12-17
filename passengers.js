@@ -14,6 +14,17 @@ const TYPES = {
   granny:  { n: '할머니', c: 0xb0a8a0 },
 };
 
+// 내리기 전 단서 (종류별로 여러 개, 승객마다 하나를 랜덤으로 보여준다)
+const CLUES = {
+  worker:  ['📱 폰 넣는 중', '💼 서류가방 챙김', '⌚ 시계 확인', '👔 옷매무새 정리'],
+  student: ['🎒 가방 챙김', '📖 책 덮는 중', '🎧 이어폰 감는 중', '👀 창밖 확인'],
+  normal:  ['👀 창밖 확인', '🧥 옷 여미는 중', '🛍 짐 챙김', '⌚ 시계 확인'],
+};
+// 낚시(안 내리는데 단서를 보여줌) 확률과 설정 — 밸런스는 여기서 조절
+const FISH = { student: .4, worker: .06, normal: .06 };  // 정거장마다 낚시할 확률
+const FAKE_TELL = .5;                                       // 낚시 단서에 '…?'가 붙을 확률 (낮출수록 구분이 어려움)
+const CLUE_DELAY = 3;                                       // 달리는 중 몇 초 뒤부터 단서가 뜨는지
+
 // 화내는 단계 (대사 바꾸려면 여기만 수정)
 const ANGER = [
   { min: 75, text: '크흠! 저기요…', bg: '#ff6b6b' },
@@ -373,6 +384,7 @@ function sitP(p, s) {
   placeP(p);
   p.px = p.g.position.x;
   p.stops = 1 + Math.floor(Math.random() * 5); // 몇 정거장 뒤에 내릴지 (몰래 정함)
+  p.clue = null; p.fakeClue = null; p.fake = false;
   p.anger = 0;
 }
 function standP(p) {
@@ -445,7 +457,8 @@ function onArrive(station, playerX) {
 function onDepart() {
   for (const p of P) if (p.state === 'seated') {
     p.stops--;
-    p.fake = p.type === 'student' && p.stops > 1 && Math.random() < .4;
+    p.fake = p.stops > 1 && Math.random() < (FISH[p.type] || 0);
+    p.fakeClue = null;
   }
 }
 
@@ -490,10 +503,7 @@ function updatePassengers(dt, player, phase, pt) {
     let b = '', bg = '#fff';
     const a = ANGER.find(s => p.anger > s.min);
     if (a) { b = a.text; bg = a.bg; }
-    else if (phase === 'move' && pt > 3) {
-      if (p.stops === 1) b = p.type === 'worker' ? '📱 폰 넣는 중' : (p.g.position.x > 0 ? '🎒 가방 챙김' : '👀 창밖 확인');
-      else if (p.fake) b = '🎒 가방 챙김…?';
-    }
+    else if (phase === 'move' && pt > CLUE_DELAY) b = clueText(p);
     p.bub.set(b, bg);
     p.mood = a ? (a.min >= 75 ? 'angry' : a.min >= 50 ? 'sigh' : 'glare') : 'neutral';
   }
@@ -524,6 +534,14 @@ function animateP(p, dt, player) {
     setFace(p, p === granny && player.seat && Math.abs(p.g.position.x - player.x) < 3 ? 'sigh' : 'neutral');
   }
   p.mixer.update(dt);
+}
+
+// 이 승객이 지금 보여줄 단서 ('' 이면 없음). 진짜는 다음 역에 내릴 때, 가짜는 낚시일 때
+function clueText(p) {
+  const pool = CLUES[p.type]; if (!pool) return '';
+  if (p.stops === 1) return p.clue || (p.clue = pick(pool));
+  if (p.fake) return p.fakeClue || (p.fakeClue = pick(pool) + (Math.random() < FAKE_TELL ? '…?' : ''));
+  return '';
 }
 
 function updateGranny(p, dt, player) {
