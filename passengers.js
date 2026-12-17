@@ -30,11 +30,18 @@ const CLUE_DELAY = 3;                                       // 달리는 중 몇
 const CLUE_DELAY_BY = { college: 6.5 };                     // 종류별 예외: 대학생은 폰만 보다가 내리기 직전에야 움직인다
 
 // 화내는 단계 (대사 바꾸려면 여기만 수정)
+// 단계마다 대사 여러 개 중 승객별로 하나가 정해진다 (p.seed)
 const ANGER = [
-  { min: 75, text: '크흠! 저기요…', bg: '#ff6b6b' },
-  { min: 50, text: '하아… (한숨)', bg: '#ffb347' },
-  { min: 25, text: '(째릿)', bg: '#ffe066' },
+  { min: 75, bg: '#ff6b6b', texts: ['크흠! 저기요…', '제 얼굴에 뭐 묻었어요?', '구멍 뚫리겠네 진짜…', '지금 저 보세요?!', '사람 얼굴 닳아요!'] },
+  { min: 50, bg: '#ffb347', texts: ['하아… (한숨)', '(깊은 한숨) 출근길인데…', '후… 참자 참아…', '(불편한 헛기침) 흠흠'] },
+  { min: 25, bg: '#ffe066', texts: ['(째릿)', '…뭘 봐요?', '(흘끗 → 시선 피함)', '(눈살 찌푸림)'] },
 ];
+// 자리에 앉았을 때 한마디 (종류별)
+const SIT_LINES = {
+  ajumma: ['후훗~ 내 자리~ 💜', '젊은이, 한발 늦었네~', '아유~ 시원하다~', '자리 임자는 따로 있지~'],
+  granny: ['아이고, 고마워요~', '복 받을 거야~', '다리가 살았네~'],
+};
+function say(p, text, sec = 3) { p.say = { text, t: sec }; }
 
 // ---- 3D 모델: assets/models/UAL1_Standard.glb 를 모든 승객에게 쓴다 ----
 // 모델 파일은 그대로 두고, 색(정점 색)·재킷·머리·표정은 코드로 입힌다
@@ -382,7 +389,7 @@ function mkP(type, x, z) {
   const head = new THREE.Object3D(); head.position.y = 1.6; g.add(head);   // 모델이 붙기 전까지 쓰는 임시 머리
   g.position.set(x, 0, z);
   S.add(g);
-  const p = { g, type, head, tag, bub, look: lookFor(type), seat: null, stops: 0, anger: 0, state: 'stand', target: null, fake: false, px: x };
+  const p = { g, type, head, tag, bub, look: lookFor(type), seed: Math.floor(Math.random() * 1000), seat: null, stops: 0, anger: 0, state: 'stand', target: null, fake: false, px: x };
   P.push(p);
   dressP(p);
   return p;
@@ -397,6 +404,7 @@ function sitP(p, s) {
   p.stops = 1 + Math.floor(Math.random() * 5); // 몇 정거장 뒤에 내릴지 (몰래 정함)
   p.clue = null; p.fakeClue = null; p.fake = false;
   p.anger = 0;
+  if (SIT_LINES[p.type]) say(p, pick(SIT_LINES[p.type]));   // 자리 차지! 한마디
 }
 function standP(p) {
   if (p.seat) p.seat.occ = null;
@@ -513,7 +521,9 @@ function updatePassengers(dt, player, phase, pt) {
 
     let b = '', bg = '#fff';
     const a = ANGER.find(s => p.anger > s.min);
-    if (a) { b = a.text; bg = a.bg; }
+    if (p.say && (p.say.t -= dt) <= 0) p.say = null;
+    if (a) { b = a.texts[(p.seed + ANGER.indexOf(a)) % a.texts.length]; bg = a.bg; }
+    else if (p.say) { b = p.say.text; bg = '#fff'; }
     else if (phase === 'move' && pt > (CLUE_DELAY_BY[p.type] || CLUE_DELAY)) b = clueText(p);
     p.bub.set(b, bg);
     p.mood = a ? (a.min >= 75 ? 'angry' : a.min >= 50 ? 'sigh' : 'glare') : (p.type === 'sleeper' ? 'sleep' : 'neutral');
