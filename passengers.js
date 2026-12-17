@@ -468,7 +468,7 @@ function onArrive(station, playerX) {
   for (let i = 0; i < n; i++) {
     const k = Math.random() < .12 ? 'sleeper' : ['worker', 'student', 'normal', 'college'][Math.floor(Math.random() * 4)];
     const p = mkP(k, Math.random() < .5 ? -8.6 : 8.6, 0);
-    p.state = 'board'; p.delay = 1 + Math.random() * 1.5 + (xfer ? i * .5 : 0); p.rides = 2 + Math.floor(Math.random() * 3);
+    p.state = 'board'; p.delay = 1 + Math.random() * 1.5 + (xfer ? i * .5 : 0); p.rides = 2 + Math.floor(Math.random() * 3); p.wantDoor = Math.random() < .85;
   }
   if (xfer) return `${TRANSFER[station]}역 환승! 사람이 몰려와요`;
   if (station === 3 && !granny) {
@@ -489,8 +489,12 @@ function onDepart() {
 function seekSeat(p, dt, spd) {
   if (!p.target || (p.target.occ && p.target.occ !== p)) {
     p.target = null; let bd = 99;
-    for (const s of seats) if (!s.occ) { const d = Math.abs(s.x - p.g.position.x); if (d < bd) { bd = d; p.target = s; } }
+    // 새로 탄 승객은 탄 문 쪽의 문 옆 좌석(양 끝)을 먼저 노린다
+    const doors = p.wantDoor ? seats.filter(s => !s.occ && Math.abs(s.x) > 5 && Math.sign(s.x) === Math.sign(p.g.position.x)) : [];
+    if (doors.length) p.target = doors[p.seed % doors.length];
+    else for (const s of seats) if (!s.occ) { const d = Math.abs(s.x - p.g.position.x); if (d < bd) { bd = d; p.target = s; } }
   }
+  if (p.target && p.wantDoor && Math.abs(p.target.x) > 5) spd *= 1.6;   // 문 앞 자리는 서둘러 간다
   const pos = p.g.position, step = (v, to, m) => v + Math.sign(to - v) * Math.min(Math.abs(to - v), m);
   if (!p.target) {          // 빈자리가 없으면 통로에 서 있을 자리를 잡는다
     p.spot = p.spot || { x: (Math.random() * 2 - 1) * 7, z: (Math.random() < .5 ? -1 : 1) * (.55 + Math.random() * .4) };
@@ -519,7 +523,7 @@ function updatePassengers(dt, player, phase, pt) {
     if (p === ajumma && p.state !== 'seated') seekSeat(p, dt, 1.5);
     if (p === granny && p.state === 'stand') updateGranny(p, dt, player);
     if (p.state !== 'seated') {
-      p.bub.set(p === granny && player.seat && Math.abs(p.g.position.x - player.x) < 3 ? '아이고 다리야…' : '');
+      p.bub.set(p === granny && player.seat && Math.abs(p.g.position.x - player.x) < 3 ? '아이고 다리야…' : (p.state === 'board' && p.delay < 0 && p.wantDoor && p.target && Math.abs(p.target.x) > 5 ? '👀 문 앞 자리!' : ''));
       continue;
     }
     // 쳐다보기: 서 있고, 3m 안, 화면 가운데에 머리가 있으면
