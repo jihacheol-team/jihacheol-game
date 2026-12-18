@@ -1091,14 +1091,14 @@ function updateCamera(player, speed, T) {
 // ---- 인트로: 승강장 걷기 ----
 // p = { x, z } 승강장 위 위치. 벽·스크린도어·기둥에 막히고, 열린 문(x = ±8.6) 앞에서만 열차 쪽으로 들어갈 수 있음.
 // 문을 지나 열차 안(|z| < 2.2)에 들어오면 그 문의 x를, 아니면 null을 돌려줌
-const DOOR_X = [-8.6, 8.6];
+const OPEN_DOORS = [-8.6, 8.6]; // 인트로에서 탈 수 있는 문 x
 function walkStation(p, dx, dz) {
   const side = Math.sign(p.z) || -1;
-  const near = DOOR_X.reduce((a, b) => Math.abs(b - p.x) < Math.abs(a - p.x) ? b : a);
+  const near = OPEN_DOORS.reduce((a, b) => Math.abs(b - p.x) < Math.abs(a - p.x) ? b : a);
   let x = p.x + dx, z = Math.abs(p.z + dz);
   if (Math.abs(p.z) < 3.05) x = Math.max(near - .45, Math.min(near + .45, x)); // 문틀 사이
   x = Math.max(-38.5, Math.min(38.5, x));
-  const door = DOOR_X.find(d => Math.abs(x - d) <= .45);
+  const door = OPEN_DOORS.find(d => Math.abs(x - d) <= .45);
   z = Math.min(7.6, Math.max(door === undefined ? 3.05 : 0, z)) * side;
   for (const px of PILLAR_X) { // 기둥 둘레로 비켜 가기
     const ox = x - px, oz = z - 5.6 * side, d = Math.hypot(ox, oz);
