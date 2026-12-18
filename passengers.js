@@ -144,7 +144,7 @@ const FACE_W = 512, FACE_H = 448;
 function drawFace(ctx, name, fem) {
   const W = FACE_W, H = FACE_H;
   ctx.clearRect(0, 0, W, H);
-  const ex = [W * .3, W * .7], ey = H * .44, ew = W * .095, eh = H * .075;
+  const ex = [W * .3, W * .7], ey = H * .5, ew = W * .115, eh = H * .095;   // 눈을 크고 낮게 (멀리서도 표정이 보이게)
   const e = {
     neutral: { open: 1, brow: [0, 0], lid: 0, mouth: 'flat', look: 0 },
     glare:   { open: .6, brow: [.55, 0], lid: .35, mouth: 'flat', look: 0 },   // 째릿
@@ -157,7 +157,7 @@ function drawFace(ctx, name, fem) {
   ex.forEach((x, i) => {
     const side = i ? 1 : -1;
     if (e.open <= .01) {
-      ctx.strokeStyle = '#3a2a24'; ctx.lineWidth = 7; ctx.beginPath();
+      ctx.strokeStyle = '#3a2a24'; ctx.lineWidth = 10; ctx.beginPath();
       ctx.moveTo(x - ew, ey); ctx.quadraticCurveTo(x, ey + eh * .9, x + ew, ey); ctx.stroke();
     } else {
       const h = Math.max(eh * e.open, 4), cut = ey - h + h * 2 * e.lid; // 눈꺼풀이 내려온 높이
@@ -169,7 +169,7 @@ function drawFace(ctx, name, fem) {
       ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(x, ey + e.look * eh * .4, ew * .3, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + ew * .2, ey + e.look * eh * .4 - ew * .2, ew * .12, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-      ctx.strokeStyle = '#3a2a24'; ctx.lineWidth = fem ? 8 : 6; ctx.beginPath();
+      ctx.strokeStyle = '#3a2a24'; ctx.lineWidth = fem ? 10 : 8; ctx.beginPath();
       if (e.lid) { ctx.moveTo(x - ew, cut + 2); ctx.lineTo(x + ew, cut + 2); }   // 반쯤 감은 눈꺼풀 선
       else ctx.ellipse(x, ey, ew, h, 0, Math.PI * 1.05, Math.PI * 1.95);
       ctx.stroke();
@@ -179,15 +179,15 @@ function drawFace(ctx, name, fem) {
       }
     }
     // 눈썹: brow[0]=안쪽이 내려가는 정도(+찡그림), brow[1]=전체 높이
-    const by = H * .33 - e.brow[1] * 12 + (e.brow[0] < 0 ? e.brow[0] * 10 : 0);
+    const by = H * .37 - e.brow[1] * 12 + (e.brow[0] < 0 ? e.brow[0] * 10 : 0);
     const inner = by + e.brow[0] * 22, outer = by - e.brow[0] * 6;
-    ctx.strokeStyle = '#2a1d17'; ctx.lineWidth = fem ? 7 : 10; ctx.beginPath();
+    ctx.strokeStyle = '#2a1d17'; ctx.lineWidth = fem ? 9 : 13; ctx.beginPath();
     ctx.moveTo(x + side * ew * 1.5, outer); ctx.lineTo(x - side * ew * 1.3, inner); ctx.stroke();
   });
   ctx.strokeStyle = 'rgba(150,95,70,.55)'; ctx.lineWidth = 6; ctx.beginPath(); // 코
   ctx.moveTo(W * .5, H * .52); ctx.quadraticCurveTo(W * .47, H * .62, W * .5, H * .64); ctx.quadraticCurveTo(W * .53, H * .65, W * .55, H * .62); ctx.stroke();
   const my = H * .76, mw = W * .12;
-  ctx.strokeStyle = fem ? '#c2506a' : '#8a3a3a'; ctx.fillStyle = fem ? '#b0405a' : '#6b2a2a'; ctx.lineWidth = fem ? 11 : 7; ctx.beginPath();
+  ctx.strokeStyle = fem ? '#c2506a' : '#8a3a3a'; ctx.fillStyle = fem ? '#b0405a' : '#6b2a2a'; ctx.lineWidth = fem ? 12 : 9; ctx.beginPath();
   if (e.mouth === 'flat') { ctx.moveTo(W * .5 - mw, my); ctx.quadraticCurveTo(W * .5, my + 4, W * .5 + mw, my); ctx.stroke(); }
   else if (e.mouth === 'smile') { ctx.moveTo(W * .5 - mw, my - 4); ctx.quadraticCurveTo(W * .5, my + 22, W * .5 + mw, my - 4); ctx.stroke(); }
   else if (e.mouth === 'frown') { ctx.moveTo(W * .5 - mw, my + 8); ctx.quadraticCurveTo(W * .5, my - 14, W * .5 + mw, my + 8); ctx.stroke(); }
@@ -275,6 +275,11 @@ function addJacket(model, look) {
   body.position.set(c.x, c.y - .06, c.z);
   attachToBone(model, 'spine_02', body);
   ball(model, 'spine_02', new THREE.Vector3(c.x, tb.max.y - .02, c.z), s.x / 2 + pad - .01, .11, s.z / 2 + pad, mat); // 어깨선
+  // 밑단: 허리춤에서 엉덩이까지 덮는 짧은 단 (바지와 만나는 선을 깔끔하게)
+  const hem = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.07, 1, 28, 1, true), mat);
+  hem.scale.set(s.x / 2 + pad + .045, .24, s.z / 2 + pad + .045);
+  hem.position.set(c.x, tb.min.y - .04, c.z);
+  attachToBone(model, 'pelvis', hem);
   for (const k of ['l', 'r']) {
     const a = J.arms[k], r = a.rU + .03;
     ball(model, 'upperarm_' + k, a.U, r * 1.05, r * 1.05, r * 1.05, mat);
@@ -284,6 +289,7 @@ function addJacket(model, look) {
   }
 }
 
+const HEAD_SCALE = 1.22;   // 머리 크기 배율 (표정이 잘 보이도록)
 function addHead(model, look) {
   const H = BASE.head, hairMat = lambert(look.hair);
   const f = new THREE.Mesh(new THREE.SphereGeometry(.5, 40, 24, Math.PI / 2 - .95, 1.9, Math.PI * .24, Math.PI * .5), faceMat('neutral', look.female));
@@ -331,7 +337,9 @@ function buildFigure(look) {
   addJacket(model, look);
   const face = addHead(model, look);
   if (look.pack) addPack(model, look);
-  return { model, face, headBone: model.getObjectByName('Head') };
+  const headBone = model.getObjectByName('Head');
+  headBone.scale.setScalar(HEAD_SCALE);                       // 머리를 조금 키워 표정이 멀리서도 보이게
+  return { model, face, headBone };
 }
 
 // 승객에게 3D 몸을 입힌다 (모델이 아직 로딩 중이면 로딩 끝난 뒤)
