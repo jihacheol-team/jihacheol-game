@@ -496,6 +496,7 @@ function resetPassengers() {
   // door: 문 바로 옆 끝자리 (새로 탄 사람들이 먼저 노림)
   for (const z of [-SEAT_Z, SEAT_Z]) for (const x of XS) seats.push({ x, z, occ: null, door: Math.abs(x - nearDoor(x)) < 1.5 });
   for (const z of [-SEAT_Z, SEAT_Z]) for (const x of PRIO_X) seats.push({ x, z, occ: null, prio: true }); // 객차 양 끝 노약자석
+  EV.cur = null; EV.next = EV_GAP[0] + Math.random() * 10;
   buildSeatMarks();
   const kinds = ['worker', 'college', 'normal', 'sleeper', 'worker', 'student'];
   seats.forEach((s, i) => {
@@ -596,10 +597,85 @@ function whoStared(player, fw) {
   }
   return best;
 }
+// ---- 돌발 상황: 열차가 달리는 중에 가끔 생긴다 (아기 울음, 시끄러운 통화, 급정거 …) ----
+// 이벤트 중 구경하는 주변 승객은 정신이 팔려서 덜 민감해진다 (p.distract → 쳐다봐도 천천히 화냄)
+// 대사는 cue 로 시간에 맞춰 띄운다: { t: 시작 초, p: 승객, text, sec: 보여줄 초 }
+const EV = { next: 18, cur: null };
+const EV_GAP = [18, 40];                       // 다음 이벤트까지 걸리는 초 (최소, 최대)
+const seatedP = f => P.filter(p => p.state === 'seated' && f(p));
+const nearP = (a, r) => seatedP(q => q !== a && Math.hypot(q.g.position.x - a.g.position.x, q.g.position.z - a.g.position.z) < r);
+const cycle = (list, t0, dt, n, p) => Array.from({ length: n }, (_, i) => ({ t: t0 + i * dt, p, text: list[i % list.length], sec: dt + .3 }));
+const EVENTS = [
+  { id: 'baby', w: 3, text: '👶 아기가 울고 있어요', pick() {
+      const mom = pick(seatedP(p => p.look.female && (p.type === 'normal' || p.type === 'worker')) || [null]); if (!mom) return null;
+      const around = nearP(mom, 4);
+      return { dur: 11, dist: around, cues: [
+        ...cycle(['응애~ 응애~ 👶', '(아기 달래는 중) 쉬~ 쉬~', '응애애애앵 👶', '아이고 우리 아기~ 뚝!', '죄송합니다 ㅠㅠ'], 0, 2.2, 5, mom),
+        ...around.slice(0, 4).map((q, i) => ({ t: 1.5 + i * 2.3, p: q, text: pick(['아 시끄러…', '(귀 막음)', '(아기 쪽 힐끔)', '애기 왜 우는 거야…', '(이어폰 볼륨 올림)', '(작게 한숨)']), sec: 2.5 })) ] }; } },
+  { id: 'call', w: 2, text: '📞 누가 큰 소리로 통화해요', pick() {
+      const a = pick(seatedP(p => p.type !== 'sleeper' && p.type !== 'granny' && p.type !== 'grandpa') || [null]); if (!a) return null;
+      const around = nearP(a, 4);
+      return { dur: 10, dist: around, cues: [
+        ...cycle(['여보세요?! 어 나 지금 지하철이야!!', '아니 그래서!! 내가 말했잖아!!', '뭐?! 안 들려!! 다시 말해봐!!', '어~ 어~ 저녁에 보자~!!'], 0, 2.4, 4, a),
+        ...around.slice(0, 4).map((q, i) => ({ t: 1 + i * 2.2, p: q, text: pick(['(눈살 찌푸림)', '아 좀 조용히…', '(째려봄)', '(귀를 막음)', '여기 지하철이라고요…']), sec: 2.5 })) ] }; } },
+  { id: 'brake', w: 1.5, text: '⚠️ 급정거! 손잡이를 잡으세요', pick() {
+      const all = P.filter(p => p.state !== 'leave' && p.state !== 'board');
+      if (all.length < 4) return null;
+      return { dur: 4, dist: [], cues: all.map(q => ({ t: Math.random() * .5, p: q, text: q.state === 'seated' ? pick(['어?!', '(움찔)', '엇…', '(앞으로 쏠림)']) : pick(['으앗!!', '어어어?!', '(휘청휘청)', '꺅!', '(손잡이 꽉 잡음)']), sec: 2 })) }; } },
+  { id: 'lean', w: 2, text: '😪 졸던 승객이 옆 사람에게 기대요', pick() {
+      const z = pick(seatedP(p => p.type === 'sleeper') || [null]); if (!z) return null;
+      const nb = nearP(z, 1.5)[0]; if (!nb) return null;
+      return { dur: 8, dist: [nb], cues: [{ t: 0, p: z, text: '…zZ (옆으로 쿵)', sec: 2.5 }, { t: 1.2, p: nb, text: pick(['아 어깨…', '(어깨를 슬쩍 뺌)', '저기요…? 어깨가…', '(굳어버림)']), sec: 3 }, { t: 4.5, p: nb, text: pick(['(체념) 그래… 자라 자…', '하… 내릴 때까지만이다…', '(조심조심 자세 고침)']), sec: 3 }] }; } },
+  { id: 'food', w: 1.5, text: '🍔 냄새나는 음식을 먹는 사람이 있어요', pick() {
+      const a = pick(seatedP(p => p.type === 'worker' || p.type === 'student' || p.type === 'college') || [null]); if (!a) return null;
+      const around = nearP(a, 3.5);
+      return { dur: 9, dist: around, cues: [
+        { t: 0, p: a, text: '🍔 (햄버거 꺼냄)', sec: 2.5 }, { t: 3, p: a, text: '냠냠 🍟', sec: 2.5 }, { t: 6, p: a, text: '(소스 묻음) 아 이런…', sec: 2.5 },
+        ...around.slice(0, 3).map((q, i) => ({ t: 1.5 + i * 2.2, p: q, text: pick(['(코 막음) 냄새…', '아 배고파…', '여기서 먹어…?', '(침 꼴깍)']), sec: 2.5 })) ] }; } },
+  { id: 'argue', w: 1.2, text: '💢 옆자리에서 말다툼이 벌어졌어요', pick() {
+      const a = pick(seatedP(p => p.type === 'worker' || p.type === 'normal' || p.type === 'student') || [null]); if (!a) return null;
+      const b = nearP(a, 1.5)[0]; if (!b) return null;
+      const around = nearP(a, 4).filter(q => q !== b);
+      return { dur: 10, dist: around.concat([b]), cues: [
+        { t: 0, p: a, text: '너 진짜 그럴래?!', sec: 2.2 }, { t: 2.4, p: b, text: '내가 뭘 어쨌는데!!', sec: 2.2 }, { t: 4.8, p: a, text: '어제도 그러더니!', sec: 2.2 }, { t: 7.2, p: b, text: '(고개 홱 돌림)', sec: 2.2 },
+        ...around.slice(0, 3).map((q, i) => ({ t: 1.5 + i * 2.6, p: q, text: pick(['(구경 중 👀)', '(못 본 척)', '어머 싸우나 봐…', '(조용히 폰 보는 척)']), sec: 2.4 })) ] }; } },
+  { id: 'drop', w: 1.2, text: '📱 누가 물건을 떨어뜨렸어요', pick() {
+      const a = pick(seatedP(p => p.type !== 'sleeper') || [null]); if (!a) return null;
+      const around = nearP(a, 3);
+      return { dur: 7, dist: around, cues: [
+        { t: 0, p: a, text: '앗! 폰 떨어뜨렸다!', sec: 2.2 }, { t: 2.4, p: a, text: '(허리 숙여 줍는 중)', sec: 2.2 }, { t: 4.6, p: a, text: '휴… 액정 무사하네', sec: 2.2 },
+        ...around.slice(0, 3).map((q, i) => ({ t: .8 + i * 1.5, p: q, text: pick(['(힐끔)', '어머 괜찮으세요?', '(바닥을 봄)']), sec: 2 })) ] }; } },
+];
+function startEvent() {
+  let r = Math.random() * EVENTS.reduce((a, e) => a + e.w, 0), first = EVENTS[0];
+  for (const e of EVENTS) if ((r -= e.w) < 0) { first = e; break; }
+  for (const e of [first, ...EVENTS.slice().sort(() => Math.random() - .5)]) {   // 조건이 안 맞는 이벤트는 건너뛰고 다른 걸 시도
+    const plan = e.pick(); if (!plan) continue;
+    plan.dist.forEach(q => q.distract = 99);
+    EV.cur = { id: e.id, text: e.text, t: 0, dur: plan.dur, dist: plan.dist, cues: plan.cues.map(c => ({ ...c, done: false })) };
+    return;
+  }
+}
+function endEvent() { if (EV.cur) EV.cur.dist.forEach(q => { q.distract = 0; }); EV.cur = null; EV.next = EV_GAP[0] + Math.random() * (EV_GAP[1] - EV_GAP[0]); }
+function updateEvents(dt, phase, pt) {
+  const ev = EV.cur;
+  if (!ev) {
+    if (phase !== 'move') return;                        // 열차가 달리는 중에만 시작
+    if (pt > 4 && (EV.next -= dt) <= 0) { startEvent(); if (!EV.cur) EV.next = 5; }
+    return;
+  }
+  ev.t += dt;
+  for (const c of ev.cues) if (!c.done && ev.t >= c.t) { c.done = true; if (P.includes(c.p) && c.p.state === 'seated' || c.p.state === 'stand') say(c.p, c.text, c.sec); }
+  if (ev.t > ev.dur || phase !== 'move') endEvent();    // 열차가 서면 이벤트도 끝
+}
+// 이벤트 중 구경하는 승객은 표정도 찌푸린다 (화난 단계가 아닐 때만)
+function eventLook() { if (EV.cur) for (const q of EV.cur.dist) if (q.state === 'seated' && q.anger <= 25 && q.type !== 'sleeper') q.mood = 'sigh'; }
+
 // 매 프레임: 이동, 쳐다보기 판정, 말풍선. 반환값: { maxAnger, exploded }
 function updatePassengers(dt, player, phase, pt) {
   const fw = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   let maxAnger = 0, exploded = null;
+  updateEvents(dt, phase, pt);
   const stared = whoStared(player, fw);
   for (const p of P.slice()) {
     if (p.state === 'leave') {
@@ -637,6 +713,7 @@ function updatePassengers(dt, player, phase, pt) {
     p.bub.set(b, bg);
     p.mood = a ? (a.min >= 75 ? 'angry' : a.min >= 50 ? 'sigh' : 'glare') : (p.type === 'sleeper' ? 'sleep' : 'neutral');
   }
+  eventLook();
   // 머리 위 표시: 이름표는 화면 가운데로 보고 있는 한 사람만, 말풍선은 9m 안만. 크기는 거리에 맞춰 작고 고르게
   let look = null, best = .975;
   for (const p of P) {
@@ -650,7 +727,7 @@ function updatePassengers(dt, player, phase, pt) {
   if (look) { look.tag.visible = near(look.tag, TAG_H, 5, look.g.position.x, look.g.position.z); }
   for (const p of P) p.bub.position.y = p.tag.position.y + (p.tag.visible ? .17 : 0);
   updateSeatMarks();
-  return { maxAnger, exploded };
+  return { maxAnger, exploded, event: EV.cur ? { id: EV.cur.id, text: EV.cur.text } : null };   // event: 지금 일어나는 돌발 상황 (game.js가 안내 문구로 써도 됨)
 }
 
 // 몸 움직임: 걸을 땐 Walk_Loop(가는 방향을 봄), 서 있으면 Idle_Loop, 앉으면 Sitting_Idle_Loop. 화나면 표정·말투 동작
