@@ -65,11 +65,25 @@ body:has(#lock:not(.hide)) :is(#hud,#pad,#cross,#msg){display:none}
 #lback:hover{background:#ffffff26}
 .lwrap{display:flex;gap:22px;align-items:stretch}
 /* 보관함 몸체 */
-.cabinet{flex:1;background:linear-gradient(#3a4148,#262b31);border-radius:10px;padding:10px 12px 8px;box-shadow:0 30px 60px #000a,inset 0 2px 0 #ffffff22,inset 0 -3px 0 #0006}
-.cabtop{background:linear-gradient(#ffd400,#f2b800);color:#1b1b1b;font-weight:900;font-size:clamp(14px,2.2vh,18px);padding:6px 14px;border-radius:5px;margin-bottom:10px;display:flex;align-items:baseline;gap:10px;box-shadow:inset 0 -2px 0 #0002}
-.cabtop small{font-weight:700;opacity:.6;font-size:12px;letter-spacing:.06em}
-.cab{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:#15191d;padding:6px;border-radius:4px}
-.cabfoot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;opacity:.6;padding:8px 4px 0}
+.cabinet{flex:1;background:linear-gradient(90deg,#dfe4e8,#a9b1b8 3%,#8f989f 50%,#a9b1b8 97%,#dfe4e8);border-radius:10px;padding:8px 10px 8px;box-shadow:0 30px 60px #000a,inset 0 2px 0 #ffffff55,inset 0 -3px 0 #0004}
+.cabtop{background:linear-gradient(#24499a,#122c62);color:#fff;font-weight:900;font-size:clamp(15px,2.4vh,20px);padding:8px 16px;border-radius:6px;margin-bottom:8px;display:flex;align-items:baseline;gap:12px;border-left:8px solid #ffd400;box-shadow:inset 0 1px 0 #ffffff33,0 3px 0 #0b1a3a,0 6px 14px #0006}
+.cabtop small{font-weight:700;color:#b9cdf5;font-size:12px;letter-spacing:.06em}
+.cabtop::after{content:"단계 선택";margin-left:auto;color:#ffd400;font-size:14px}
+.cab{display:grid;grid-template-columns:1fr 1fr .9fr 1fr 1fr;gap:5px;background:#6b747c;padding:5px;border-radius:4px;box-shadow:inset 0 2px 6px #0006;position:relative}
+.cab::before{content:"";position:absolute;left:5px;right:5px;top:0;height:2px;background:#fff;box-shadow:0 0 14px 4px #ffffff88;border-radius:2px;pointer-events:none}
+.cabfoot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:#1d252c;font-weight:700;opacity:.75;padding:8px 4px 0}
+/* 가운데 키오스크 */
+.kiosk{grid-column:3;grid-row:1/span 3;background:linear-gradient(160deg,#20262d,#0b0d10 60%);border-radius:5px;padding:12px 10px;display:flex;flex-direction:column;align-items:center;gap:10px;box-shadow:inset 0 0 0 2px #2c333b,inset 0 0 30px #000}
+.kscr{width:100%;flex:1;background:linear-gradient(#123374,#0a1a3a);border-radius:4px;box-shadow:0 0 0 4px #000,0 0 22px #2a6cff44;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#fff;text-align:center;padding:8px 6px;overflow:hidden}
+.kscr .kt{background:#ffd400;color:#142a55;font-weight:900;font-size:12px;align-self:stretch;border-radius:3px;padding:3px 0;margin-bottom:auto}
+.kscr b{font-family:"Black Han Sans","Noto Sans KR",sans-serif;font-weight:400;font-size:clamp(34px,6vh,56px);color:#fff;line-height:1;text-shadow:0 0 14px #5ea0ff}
+.kscr span{font-size:13px;font-weight:800}
+.kscr em{font-style:normal;font-size:12px;font-weight:800;color:#3ddc84;margin-bottom:auto;margin-top:4px}
+.kscr em.no{color:#ff6b6b}
+.kcard{width:62%;height:26px;border-radius:6px;background:linear-gradient(#d9dee2,#8d959c);box-shadow:0 2px 4px #0008,inset 0 1px 0 #fff;position:relative}
+.kcard::after{content:"";position:absolute;left:25%;right:25%;top:45%;height:3px;border-radius:2px;background:#3ddc84;box-shadow:0 0 8px #3ddc84}
+.kslot{width:56%;height:5px;background:#000;border-radius:3px;box-shadow:0 1px 0 #ffffff22}
+.kspk{width:40%;height:18px;background:repeating-linear-gradient(#0000 0 3px,#3a424a 3px 5px);border-radius:2px}
 /* 칸 하나 = 문 + 안쪽 */
 .lk{position:relative;height:clamp(92px,17vh,150px);border:0;padding:0;background:none;cursor:pointer;perspective:700px;font-family:"Noto Sans KR",sans-serif;color:#fff;border-radius:3px}
 .lk .inside{position:absolute;inset:0;border-radius:3px;background:radial-gradient(ellipse at 50% 15%,#ffe9b0 0%,#c9a560 22%,#3b2f22 70%,#1d1712);box-shadow:inset 0 0 0 4px #0c0e10,inset 0 10px 18px #000a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-shadow:0 1px 4px #000}
@@ -77,8 +91,9 @@ body:has(#lock:not(.hide)) :is(#hud,#pad,#cross,#msg){display:none}
 .lk .inside span{font-weight:700;font-size:13px}
 .lk .inside i{font-style:normal;font-size:20px;animation:bob 1.6s ease-in-out infinite}
 .lk .door{position:absolute;inset:0;border-radius:3px;transform-origin:left center;transition:transform .7s cubic-bezier(.3,1.25,.4,1),filter .3s;transform-style:preserve-3d;
-  background:linear-gradient(100deg,#ffffff38 0%,#0000 22%,#ffffff1c 48%,#0000 70%),repeating-linear-gradient(90deg,#c8ced3 0 2px,#bcc3c9 2px 4px),#c4cacf;
-  box-shadow:inset 0 0 0 2px #e9eef2,inset 0 0 0 3px #7b858d,inset -6px 0 10px #0003,0 2px 0 #0008;color:#1f2a33}
+  background:linear-gradient(115deg,#ffffff 0%,#f1f4f6 30%,#d9dfe4 55%,#eef1f4 78%,#ffffff 100%);
+  box-shadow:inset 0 0 0 1px #ffffffcc,inset 0 0 0 2px #8f989f,inset -8px -8px 16px #0000001c,0 2px 3px #0007;color:#1f2a33}
+.lk .door::before{content:"";position:absolute;right:16px;top:68%;width:7px;height:20%;border-radius:4px;background:linear-gradient(90deg,#f3f5f7,#8a949c);box-shadow:0 1px 2px #0006}
 .lk .num{position:absolute;top:8px;left:8px;background:#1b2128;color:#fff;font:900 clamp(12px,1.8vh,15px) "Noto Sans KR",sans-serif;padding:1px 7px;border-radius:3px;letter-spacing:.05em}
 .lk .lcd{position:absolute;top:8px;right:8px;background:#0b1a10;color:#3ddc84;font:700 11px monospace;padding:2px 6px;border-radius:2px;box-shadow:inset 0 0 6px #000,0 0 0 1px #5d6870;text-shadow:0 0 4px #3ddc84aa}
 .lk .vent{position:absolute;left:18%;right:18%;top:38%;height:16%;background:repeating-linear-gradient(#0000 0 3px,#4a535b 3px 5px);border-radius:2px;opacity:.7}
@@ -108,14 +123,14 @@ body:has(#lock:not(.hide)) :is(#hud,#pad,#cross,#msg){display:none}
 #lgo{margin-top:auto;font-family:"Black Han Sans","Noto Sans KR",sans-serif;font-size:22px;color:#fff;background:var(--g);border:0;border-radius:14px;padding:14px;cursor:pointer;box-shadow:0 8px 24px #00a84d55,inset 0 -4px 0 #0005}
 #lgo:hover{filter:brightness(1.1)}
 #lgo:disabled{background:#555d64;box-shadow:none;cursor:not-allowed}
-@media (max-width:900px){.lwrap{flex-direction:column}.lpanel{width:auto}.cab{grid-template-columns:repeat(4,1fr)}}
+@media (max-width:900px){.lwrap{flex-direction:column}.lpanel{width:auto}.cab{grid-template-columns:1fr 1fr .9fr 1fr 1fr}}
 /* HUD: 앉은 시간, 결과 화면 버튼 */
 #sitT{font-weight:700;background:#ffffff22;border-radius:14px;padding:3px 10px}
 #sitT.warn{background:#ff4d4d;animation:pulse2 .6s ease-in-out infinite alternate}
 @keyframes pulse2{to{transform:scale(1.08)}}
 .card button.ghost{background:#e9ecef;color:#333}
 .lk.sel .door>*{opacity:0;transition:opacity .15s .2s}
-.lk.sel .door{background:linear-gradient(90deg,#8d969d,#b8c0c6)}
+.lk.sel .door{background:linear-gradient(90deg,#9aa3aa,#e3e7ea)}
 /* 게임 중 단계 바꾸기 버튼 */
 #lvbtn{pointer-events:auto;background:#ffffff22;border:1px solid #ffffff44;color:#fff;border-radius:14px;padding:4px 12px;font:700 13px "Noto Sans KR",sans-serif;cursor:pointer}
 #lvbtn:hover{background:#ffd400;color:#111}
