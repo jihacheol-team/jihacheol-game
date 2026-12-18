@@ -8,19 +8,19 @@ const TIMING = { move: 9, brake: 2, stop: 4.5 }; // 초 단위, 밸런스 조절
 // ---- 단계 (물품보관함 한 칸 = 한 단계). 위로 갈수록 어려움 ----
 // goal: 강남 도착 때 필요한 점수, sitMax: 한 번에 앉아 있을 수 있는 초 (0 = 제한 없음, 넘으면 눈치 게이지가 참)
 // glare: 노약자가 내 앞에서 노려볼 때 초당 오르는 눈치, 나머지는 passengers.js DIFF 값 (needy, needyMax, crowd, ajumma, fish, fakeTell)
-const LEVELS = [
-  { n: '첫 출근',       d: '몸풀기. 빈자리를 찾아 앉아 보세요', goal: 150, sitMax: 0,  glare: 0,  needy: 0,   needyMax: 0, crowd: 0, ajumma: .8,  fish: .6 },
-  { n: '평범한 화요일', d: '가끔 노약자 승객이 타요',          goal: 200, sitMax: 0,  glare: 10, needy: .25, needyMax: 1, crowd: 0, ajumma: 1,   fish: .8 },
-  { n: '경로당 가는 길', d: '할머니·할아버지가 자주 타요',     goal: 250, sitMax: 0,  glare: 12, needy: .45, needyMax: 1, crowd: 0, ajumma: 1,   fish: 1 },
-  { n: '월요병',        d: '한 번에 45초 넘게 앉으면 눈치가 보여요', goal: 250, sitMax: 45, glare: 12, needy: .4, needyMax: 1, crowd: 0, ajumma: 1.1, fish: 1 },
-  { n: '비 오는 날',    d: '사람이 더 많이 타요',             goal: 280, sitMax: 40, glare: 14, needy: .5,  needyMax: 2, crowd: 1, ajumma: 1.1, fish: 1 },
-  { n: '환승 지옥',     d: '아줌마가 빨라지고 낚시가 늘어요', goal: 300, sitMax: 35, glare: 15, needy: .5,  needyMax: 2, crowd: 1, ajumma: 1.25, fish: 1.3 },
-  { n: '경로우대의 날', d: '노약자가 한꺼번에 타요',           goal: 300, sitMax: 30, glare: 17, needy: .7,  needyMax: 2, crowd: 1, ajumma: 1.2, fish: 1.2 },
-  { n: '아줌마 군단',   d: '보라색 아줌마가 엄청 빨라요',      goal: 320, sitMax: 30, glare: 17, needy: .6,  needyMax: 2, crowd: 1, ajumma: 1.5, fish: 1.2 },
-  { n: '장날',          d: '노약자 최대 3명, 사람도 많아요',   goal: 330, sitMax: 25, glare: 19, needy: .75, needyMax: 3, crowd: 2, ajumma: 1.35, fish: 1.3 },
-  { n: '낚시터',        d: '가짜 단서에 …? 표시가 거의 없어요', goal: 330, sitMax: 25, glare: 20, needy: .7, needyMax: 3, crowd: 1, ajumma: 1.35, fish: 1.8, fakeTell: .15 },
-  { n: '지옥철',        d: '20초만 앉아도 눈치가 보여요',      goal: 360, sitMax: 20, glare: 22, needy: .8,  needyMax: 3, crowd: 2, ajumma: 1.5, fish: 1.6, fakeTell: .2 },
-  { n: '전설의 출근러', d: '모든 게 최악. 15초 제한',          goal: 380, sitMax: 15, glare: 25, needy: .9,  needyMax: 4, crowd: 3, ajumma: 1.65, fish: 1.9, fakeTell: .1 },
+const LEVELS = [ // 자리가 54개로 늘어서 사람도 훨씬 많이 타고, 목표 점수도 크게 올림 (끝까지 앉아 있어도 최대 약 1200점)
+  { n: '첫 출근',       d: '몸풀기. 빈자리를 찾아 앉아 보세요',  goal: 280, sitMax: 0,  glare: 0,  needy: 0,   needyMax: 0, crowd: 1, ajumma: 1,   fish: .8 },
+  { n: '평범한 화요일', d: '가끔 노약자 승객이 타요',            goal: 360, sitMax: 0,  glare: 12, needy: .35, needyMax: 2, crowd: 1, ajumma: 1.1, fish: 1 },
+  { n: '경로당 가는 길', d: '할머니·할아버지가 자주 타요',       goal: 420, sitMax: 0,  glare: 15, needy: .6,  needyMax: 3, crowd: 2, ajumma: 1.15, fish: 1.1 },
+  { n: '월요병',        d: '한 번에 40초 넘게 앉으면 눈치가 보여요', goal: 430, sitMax: 40, glare: 15, needy: .5, needyMax: 3, crowd: 2, ajumma: 1.2, fish: 1.2 },
+  { n: '비 오는 날',    d: '사람이 훨씬 많이 타요',             goal: 460, sitMax: 35, glare: 17, needy: .6,  needyMax: 3, crowd: 4, ajumma: 1.25, fish: 1.2 },
+  { n: '환승 지옥',     d: '아줌마가 빨라지고 낚시가 늘어요',   goal: 480, sitMax: 30, glare: 18, needy: .6,  needyMax: 4, crowd: 4, ajumma: 1.45, fish: 1.5 },
+  { n: '경로우대의 날', d: '노약자가 한꺼번에 타요',             goal: 480, sitMax: 30, glare: 21, needy: .9,  needyMax: 5, crowd: 3, ajumma: 1.35, fish: 1.4 },
+  { n: '아줌마 군단',   d: '보라색 아줌마가 엄청 빨라요',        goal: 500, sitMax: 25, glare: 21, needy: .7,  needyMax: 4, crowd: 4, ajumma: 1.8, fish: 1.4 },
+  { n: '장날',          d: '노약자 최대 6명, 사람도 꽉 차요',    goal: 520, sitMax: 25, glare: 23, needy: .9,  needyMax: 6, crowd: 6, ajumma: 1.55, fish: 1.5 },
+  { n: '낚시터',        d: '가짜 단서에 …? 표시가 거의 없어요',  goal: 520, sitMax: 22, glare: 24, needy: .8, needyMax: 5, crowd: 5, ajumma: 1.55, fish: 2.1, fakeTell: .12 },
+  { n: '지옥철',        d: '20초만 앉아도 눈치가 보여요',        goal: 560, sitMax: 20, glare: 27, needy: .9,  needyMax: 6, crowd: 7, ajumma: 1.75, fish: 1.9, fakeTell: .15 },
+  { n: '전설의 출근러', d: '모든 게 최악. 15초 제한',            goal: 600, sitMax: 15, glare: 30, needy: 1,   needyMax: 7, crowd: 8, ajumma: 1.95, fish: 2.2, fakeTell: .08 },
 ];
 const SAVE = 'subwayLevels'; // localStorage: { open: 열린 마지막 단계 번호, clear: [클리어한 단계들], best: {단계: 점수} }
 function loadSave() {
@@ -97,12 +97,12 @@ function act() {
   }
   if (atOpenDoor()) { getOff(); return; } // 정차 중 열린 문 앞: 이 역에서 내리기
   if (player.seat) {
-    const s = player.seat; s.occ = null; player.seat = null; player.z = Math.sign(s.z) * .9; player.yaw = s.z > 0 ? 0 : Math.PI;
+    const s = player.seat; s.occ = null; player.seat = null; player.z = Math.sign(s.z) * AISLE * .9; player.yaw = s.z > 0 ? 0 : Math.PI;
     // 내 앞에서 노려보던 노약자가 있으면 그분께 자리 양보
     const n = P.find(p => p.glare && !p.resv && Math.abs(p.g.position.x - s.x) < 1.5);
     if (n) {
-      n.resv = s; n.glare = false; n.rides = 99; s.occ = 'res'; score += 300;
-      msg(`${who(n)}께 양보! +300`);
+      n.resv = s; n.glare = false; n.rides = 99; s.occ = 'res'; score += YIELD_BONUS;
+      msg(`${who(n)}께 양보! +${YIELD_BONUS}`);
     }
     return;
   }
@@ -112,6 +112,7 @@ function act() {
   if (best.prio) { score -= PRIO_PENALTY; msg(`노약자석에 앉았어요… 주변 시선이 싸늘해요 -${PRIO_PENALTY}`); }
   else msg('앉았다! 🪑');
 }
+const YIELD_BONUS = 150; // 노려보던 노약자께 양보하면 받는 점수
 const PRIO_PENALTY = 300; // 노약자석에 앉으면 깎이는 점수 (앉아서 30초 버는 만큼)
 // 가까운 빈자리: 앞뒤 거리 + 통로 반대편이면 조금 멀게 침
 function nearestSeat() {
@@ -163,7 +164,7 @@ const ARRIVE_V = Math.sqrt(2 * ARRIVE_A * ARRIVE_D), ARRIVE_T = ARRIVE_V / ARRIV
 let intro = null;
 function startIntro() {
   $('start').classList.add('hide');
-  intro = { x: -3, z: -6.5, stn: 0, sx: 0, tr: 'here', tt: 9, left: Infinity, path: null, inside: false, close: 0, open: 1 };
+  intro = { x: -3, z: -6.5 + GAP, stn: 0, sx: 0, tr: 'here', tt: 9, left: Infinity, path: null, inside: false, close: 0, open: 1 };
   player.yaw = Math.PI; // 열차 쪽을 봄
   banner(LV.n, `${lv + 1}단계 · 신림역에서 열린 문으로 타세요  ·  W A S D 걷기  ·  E 타기`, 3600);
   setTimeout(() => intro && intro.stn === 0 && msg('뒤에 있는 물품보관함에서 단계를 바꿀 수 있어요 (E)'), 3800);
@@ -172,12 +173,12 @@ function startIntro() {
 function nearLocker() { return !!intro && !intro.path && !intro.inside && Math.hypot(intro.x - LOCKER.x, intro.z - LOCKER.s * LOCKER.z) < 1.7; }
 // 열차 안: 정차 중이고 문이 열려 있고, 문 앞에 서 있는지
 function atOpenDoor() {
-  return !intro && !player.seat && phase === 'stop' && pt > .5 && pt < TIMING.stop - 1.2 && Math.abs(Math.abs(player.x) - 8.6) < .6 && Math.abs(player.z) > 1.4;
+  return !intro && !player.seat && phase === 'stop' && pt > .5 && pt < TIMING.stop - 1.2 && Math.abs(player.x - nearDoor(player.x)) < .55 && Math.abs(player.z) > AISLE + .25;
 }
 // 이 역에서 내리기 → 승강장으로 나감. 열차는 원래 시간에 떠난다
 function getOff() {
   const side = Math.sign(player.z) || 1;
-  intro = { x: player.x > 0 ? 8.6 : -8.6, z: side * 3.2, stn: st, sx: 0, tr: 'here', tt: 9, left: TIMING.stop - pt, path: null, inside: false, close: 0, open: 1, off: true };
+  intro = { x: nearDoor(player.x), z: side * (3.2 - GAP), stn: st, sx: 0, tr: 'here', tt: 9, left: TIMING.stop - pt, path: null, inside: false, close: 0, open: 1, off: true };
   player.yaw = side > 0 ? Math.PI : 0; // 승강장 쪽을 봄
   player.seat = null; player.walking = false; sitT = 0;
   for (const p of P) p.glare = false;
@@ -189,11 +190,12 @@ function introBoard(door) {
   if (it.path || it.inside) return;
   if (it.tr !== 'here' || it.open < .9) { msg(it.tr === 'here' ? '문이 닫히고 있어요' : '열차가 아직 안 왔어요'); return; }
   if (door === undefined) {
-    door = [-8.6, 8.6].reduce((a, b) => Math.abs(b - it.x) < Math.abs(a - it.x) ? b : a);
+    door = nearDoor(it.x);
     if (Math.abs(door - it.x) > 3) { msg('열린 문 앞으로 가세요'); return; }
   }
   const s = Math.sign(it.z) || -1;
-  it.path = Math.abs(it.z) > 3 ? [[door, s * 3], [door * .96, 0]] : [[door * .96, 0]];
+  const edge = 3 - GAP; // 안전문 바로 앞
+  it.path = Math.abs(it.z) > edge ? [[door, s * edge], [door, 0]] : [[door, 0]];
 }
 // 열차: 정차 → (문 닫힘) 떠남 → 다음 열차 기다림 → 들어옴 → 정차
 function updateTrain(it, dt) {
@@ -250,7 +252,7 @@ function updateIntro(dt) {
       return;
     }
   } else { // 자유롭게 걷기: W/S 앞뒤, A/D 옆, 마우스·←→ 둘러보기
-    if (doorOpen < .9 && Math.abs(it.z) < 3.05) it.z = (Math.sign(it.z) || -1) * 3.05; // 문이 닫히면 안전문 밖으로
+    if (doorOpen < .9 && Math.abs(it.z) < 3.05 - GAP) it.z = (Math.sign(it.z) || -1) * (3.05 - GAP); // 문이 닫히면 안전문 밖으로
     const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
     const r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + player.tx;
     if (f || r) {
@@ -308,7 +310,7 @@ function loop(now) {
       const dz = (-cy * f - sy * r) * sp;
       walkCar(player, (-sy * f + cy * r) * sp, dz);
       // 정차 중 열린 문 밖으로 걸어 나가면 이 역에서 내림
-      if (atOpenDoor() && Math.abs(player.z) >= 1.94 && Math.sign(dz) === Math.sign(player.z)) { getOff(); return R.render(S, C); }
+      if (atOpenDoor() && Math.abs(player.z) >= CAR_W - .11 && Math.sign(dz) === Math.sign(player.z)) { getOff(); return R.render(S, C); }
     }
   } else player.walking = false;
   player.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2 * dt;

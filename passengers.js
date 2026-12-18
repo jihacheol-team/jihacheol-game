@@ -2,8 +2,8 @@
 // world.js의 S, C, box(), label()을 사용
 // 공유 데이터: P(승객 배열), seats(좌석 배열), ajumma, granny
 
-const XS = [-6, -3.6, -1.2, 1.2, 3.6, 6];
-const PRIO_X = [-10.575, -9.825, 9.825, 10.575];   // 객차 양 끝 노약자석 (한쪽 끝에 2자리씩, world.js 빨간 의자 위치)
+const XS = SEAT_XS;      // 일반석 x (world.js: 문 사이 7인석 3개 → 한쪽 21자리)
+const PRIO_X = PRIO_XS;  // 객차 양 끝 노약자석 (한쪽 끝에 3자리씩, world.js 빨간 의자 위치)
 let P = [], seats = [], ajumma = null, granny = null;
 
 // 승객 종류 (새 종류는 여기에 추가)
@@ -413,21 +413,20 @@ function placeP(p) {
   const sc = p.look.scale, S0 = BASE.sit;
   if (p.seat) {
     const s = p.seat, dir = s.z > 0 ? -1 : 1;
-    p.g.position.set(s.x - S0.px * sc * p.look.sx, .73 - S0.py * sc, Math.sign(s.z) * 1.85 - dir * S0.pz * sc * p.look.sz);
-    p.tag.position.y = S0.headY * sc + .3;
+    p.g.position.set(s.x - S0.px * sc * p.look.sx, .73 - S0.py * sc, s.z - dir * S0.pz * sc * p.look.sz);
+    p.tag.position.y = S0.headY * sc + .22;
   } else {
     p.g.position.y = 0;
-    p.tag.position.y = 1.83 * sc + .22;
+    p.tag.position.y = 1.83 * sc + .14;
   }
-  p.bub.position.y = p.tag.position.y + .4;
 }
 
 // ---- 승객 만들기 ----
 function mkP(type, x, z) {
   const g = new THREE.Group();
   const t = TYPES[type];
-  const tag = label(); tag.position.y = 2.05; tag.set(t.n, '#0009', '#fff'); g.add(tag);
-  const bub = label(320); bub.position.y = 2.45; g.add(bub);
+  const tag = label().size(TAG_H); tag.position.y = 2.05; tag.visible = false; tag.set(t.n, 'rgba(20,22,26,.72)', '#fff'); g.add(tag);
+  const bub = label(320).size(BUB_H); bub.position.y = 2.2; g.add(bub);
   const head = new THREE.Object3D(); head.position.y = 1.6; g.add(head);   // 모델이 붙기 전까지 쓰는 임시 머리
   g.position.set(x, 0, z);
   S.add(g);
@@ -443,7 +442,7 @@ function sitP(p, s) {
   p.g.rotation.y = s.z > 0 ? Math.PI : 0;
   placeP(p);
   p.px = p.g.position.x;
-  p.stops = 1 + Math.floor(Math.random() * 5); // 몇 정거장 뒤에 내릴지 (몰래 정함)
+  p.stops = 1 + Math.floor(Math.random() * 7); // 몇 정거장 뒤에 내릴지 (몰래 정함). 자리가 많아서 역마다 1/7쯤만 내림
   p.clue = null; p.fakeClue = null; p.fake = false;
   p.anger = 0;
   if (SIT_LINES[p.type]) say(p, pick(SIT_LINES[p.type]));   // 자리 차지! 한마디
@@ -460,19 +459,21 @@ function rmP(p) {
 
 // ---- 빈자리 표시: 좌석마다 초록 패드(빈자리) / 노란 패드(할머니 양보 예약), 좌석 사이 구분선 ----
 let seatMarks = [];
+// 머리 위 글씨 크기(세로 m). 가까이 있어도 너무 커지지 않게, 멀어도 너무 작아지지 않게 거리에 맞춰 조절
+const TAG_H = .11, BUB_H = .15, MARK_H = .12;
+function near(sp, h, maxD, x, z) {
+  const d = Math.hypot(x - C.position.x, z - C.position.z);
+  sp.size(h * Math.min(1.6, Math.max(.7, d / 2.2)));
+  return d < maxD;
+}
 function buildSeatMarks() {
   seatMarks.forEach(m => S.remove(m)); seatMarks = [];
-  for (const z of [-1.85, 1.85]) {
-    for (let x = -4.8; x <= 4.8; x += 2.4) { // 좌석 경계선
-      const d = box(.05, .025, .5, 0x1b3f7a, x, .66, z); seatMarks.push(d);
-    }
-  }
-  seats.forEach(s => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(s.prio ? .62 : 1.7, .03, .5),
+  seats.forEach((s, i) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(SEAT_W - .08, .03, .42),
       new THREE.MeshBasicMaterial({ color: 0x3ddc84, transparent: true, opacity: .6, depthWrite: false, blending: THREE.AdditiveBlending }));
-    m.position.set(s.x, .67, Math.sign(s.z) * 1.85);
+    m.position.set(s.x, .67, s.z);
     S.add(m); s.mark = m; seatMarks.push(m);
-    const tx = label(); tx.position.set(s.x, s.prio ? 1.2 + Math.abs(s.x) % 1 * .3 : 1.35, Math.sign(s.z) * 1.85); tx.scale.set(1.0, .25, 1); // 떠 있는 '빈자리' 표시 (노약자석은 붙어 있어 높이를 엇갈림)
+    const tx = label(160).size(MARK_H); tx.position.set(s.x, 1.0 + (i % 2) * .13, s.z); // 떠 있는 '빈자리' 표시 (자리가 붙어 있어 높이를 엇갈림)
     S.add(tx); s.txt = tx; seatMarks.push(tx);
   });
 }
@@ -481,7 +482,7 @@ function updateSeatMarks() {
   for (const s of seats) {
     if (!s.mark) continue;
     const empty = !s.occ || s.occ === 'res';
-    s.mark.visible = empty; s.txt.visible = empty;
+    s.mark.visible = empty; s.txt.visible = empty && near(s.txt, MARK_H, 6, s.x, s.z);
     const res = s.occ === 'res';
     s.txt.set(res ? '양보 예약' : s.prio ? '노약자석' : '빈자리', res ? '#ffd43b' : s.prio ? '#ff8a5b' : '#3ddc84', '#06260f');
     s.mark.material.color.set(res ? 0xffd43b : s.prio ? 0xff7a45 : 0x3ddc84);
@@ -492,44 +493,51 @@ function updateSeatMarks() {
 function resetPassengers() {
   P.slice().forEach(rmP);
   seats = [];
-  for (const z of [-1.7, 1.7]) for (const x of XS) seats.push({ x, z, occ: null });
-  for (const z of [-1.7, 1.7]) for (const x of PRIO_X) seats.push({ x, z, occ: null, prio: true }); // 객차 양 끝 노약자석
+  // door: 문 바로 옆 끝자리 (새로 탄 사람들이 먼저 노림)
+  for (const z of [-SEAT_Z, SEAT_Z]) for (const x of XS) seats.push({ x, z, occ: null, door: Math.abs(x - nearDoor(x)) < 1.5 });
+  for (const z of [-SEAT_Z, SEAT_Z]) for (const x of PRIO_X) seats.push({ x, z, occ: null, prio: true }); // 객차 양 끝 노약자석
   buildSeatMarks();
   const kinds = ['worker', 'college', 'normal', 'sleeper', 'worker', 'student'];
   seats.forEach((s, i) => {
-    if (s.prio) { // 노약자석: 절반쯤은 할머니·할아버지가 앉아 있고, 가끔 일반 승객도
-      if (Math.random() < .55) sitP(mkP(Math.random() < .8 ? pick(['granny', 'grandpa']) : pick(['normal', 'worker']), s.x, s.z), s);
+    if (s.prio) { // 노약자석: 대부분 할머니·할아버지가 앉아 있고, 가끔 일반 승객도
+      if (Math.random() < .8) sitP(mkP(Math.random() < .8 ? pick(['granny', 'grandpa']) : pick(['normal', 'worker']), s.x, s.z), s);
       return;
     }
     const p = mkP(kinds[i % 6], s.x, s.z); sitP(p, s); if (i === 2) p.stops = 1;
   });
-  ajumma = mkP('ajumma', 3, .4);
+  ajumma = mkP('ajumma', 1, .3);
   granny = null;
 }
 
-// 문은 객차 옆면(z=±2.2)에 있다. 승객은 여기서 타고 여기로 내린다
-const DOOR_X = 8.6, DOOR_Z = 2.2;
+// 문은 객차 옆면(DOORS_X, z=±DOOR_Z)에 있다. 승객은 아무 문으로나 타고, 가까운 문으로 내린다
+const DOOR_Z = CAR_W - .1;
 function doorZ() { return Math.random() < .5 ? -DOOR_Z : DOOR_Z; }
+const anyDoor = () => pick(DOORS_X);
 
 // 역 도착: 내릴 사람 내리고, 새 승객 타고, 할머니 등장
 // 환승역: 많이 타고 많이 내린다 (station = STATIONS 번호: 4=사당, 7=교대)
 const TRANSFER = { 4: '사당', 7: '교대' };
+const MAX_P = 76; // 칸 안 승객 수 한도 (앉은 54 + 서 있는 22쯤). 넘어도 내린 자리만큼은 꼭 탄다
 function onArrive(station, playerX) {
   const xfer = !!TRANSFER[station];
   for (const p of P.slice()) if (p.state === 'board' && !p.seat && --p.rides <= 0) { p.state = 'leave'; p.target = null; p.bub.set(''); } // 자리 못 얻고 서 있던 승객도 내림
-  for (const p of P.slice()) if (p.state === 'seated' && (p.stops <= 1 || (xfer && p.stops <= 3 && Math.random() < .5))) { standP(p); p.state = 'leave'; p.bub.set(p.type === 'sleeper' ? '어?! 여기 어디야!!' : ''); p.rush = p.type === 'sleeper'; }
-  const n = (xfer ? 4 + Math.floor(Math.random() * 3) : 1 + Math.floor(Math.random() * 2)) + DIFF.crowd;
+  let freed = 0;
+  for (const p of P.slice()) if (p.state === 'seated' && (p.stops <= 1 || (xfer && p.stops <= 3 && Math.random() < .5))) { freed++; standP(p); p.state = 'leave'; p.bub.set(p.type === 'sleeper' ? '어?! 여기 어디야!!' : ''); p.rush = p.type === 'sleeper'; }
+  // 탈 사람: 내린 만큼 + 더 (crowd가 클수록 서 있는 사람이 늘고 빈자리 경쟁이 세짐). 너무 많아지지 않게 칸 정원 MAX_P
+  const want = freed + (xfer ? 4 + Math.floor(Math.random() * 3) : 1 + Math.floor(Math.random() * 2)) + DIFF.crowd * 2;
+  const staying = P.filter(p => p.state !== 'leave').length;
+  const n = Math.min(want, Math.max(freed + 1, MAX_P - staying));
   for (let i = 0; i < n; i++) {
     const k = Math.random() < .12 ? 'sleeper' : ['worker', 'student', 'normal', 'college'][Math.floor(Math.random() * 4)];
-    const p = mkP(k, Math.random() < .5 ? -8.6 : 8.6, doorZ());   // 문으로 들어온다
-    p.state = 'board'; p.delay = 1 + Math.random() * 1.5 + (xfer ? i * .5 : 0); p.rides = 2 + Math.floor(Math.random() * 3); p.wantDoor = Math.random() < .85;
+    const p = mkP(k, anyDoor(), doorZ());   // 문으로 들어온다
+    p.state = 'board'; p.delay = 1 + Math.random() * 1.5 + (xfer ? (i % 12) * .35 : 0); p.rides = 2 + Math.floor(Math.random() * 3); p.wantDoor = Math.random() < .85;
   }
   // 노약자: 단계(DIFF)에 따라 역마다 확률로 탄다
   let needyMsg = '';
   const needyNow = P.filter(p => p.needy && p.state !== 'leave').length;
   if (needyNow < DIFF.needyMax && Math.random() < DIFF.needy) {
     const k = pick(NEEDY);
-    const p = mkP(k, Math.random() < .5 ? -8.6 : 8.6, doorZ());
+    const p = mkP(k, anyDoor(), doorZ());
     p.needy = true; p.state = 'board'; p.delay = .8 + Math.random(); p.rides = 3 + Math.floor(Math.random() * 3); p.wantDoor = false;
     granny = p;   // 예전 코드 호환: 가장 최근에 탄 노약자
     needyMsg = `${TYPES[k].n} 승객이 탔어요…`;
@@ -553,15 +561,15 @@ function seekSeat(p, dt, spd) {
     const free = seats.filter(s => !s.occ), normal = free.filter(s => !s.prio), prio = free.filter(s => s.prio);
     const shameless = p === ajumma || p.seed % 3 === 0;
     const pool = p.needy ? (prio.length ? prio : normal) : (normal.length ? normal : shameless ? prio : []);
-    // 새로 탄 승객은 탄 문 쪽의 문 옆 좌석(양 끝)을 먼저 노린다
-    const doors = p.wantDoor ? pool.filter(s => !s.prio && Math.abs(s.x) > 5 && Math.sign(s.x) === Math.sign(p.g.position.x)) : [];
+    // 새로 탄 승객은 탄 문 바로 옆 끝자리를 먼저 노린다
+    const doors = p.wantDoor ? pool.filter(s => s.door && Math.abs(s.x - p.g.position.x) < 1.6) : [];
     if (doors.length) p.target = doors[p.seed % doors.length];
     else for (const s of pool) { const d = Math.abs(s.x - p.g.position.x); if (d < bd) { bd = d; p.target = s; } }
   }
-  if (p.target && p.wantDoor && Math.abs(p.target.x) > 5) spd *= 1.6;   // 문 앞 자리는 서둘러 간다
+  if (p.target && p.wantDoor && p.target.door) spd *= 1.6;   // 문 앞 자리는 서둘러 간다
   const pos = p.g.position, step = (v, to, m) => v + Math.sign(to - v) * Math.min(Math.abs(to - v), m);
   if (!p.target) {          // 빈자리가 없으면 통로에 서 있을 자리를 잡는다
-    p.spot = p.spot || { x: (Math.random() * 2 - 1) * 7, z: (Math.random() < .5 ? -1 : 1) * (.55 + Math.random() * .4) };
+    p.spot = p.spot || { x: (Math.random() * 2 - 1) * 9.5, z: (Math.random() < .5 ? -1 : 1) * (.2 + Math.random() * .45) };
     pos.x = step(pos.x, p.spot.x, spd * dt); pos.z = step(pos.z, p.spot.z, spd * dt);
     return;
   }
@@ -572,17 +580,34 @@ function seekSeat(p, dt, spd) {
   if (Math.abs(dx) < .05 && Math.abs(pos.z) < .05) { const s = p.target; p.target = null; sitP(p, s); }
 }
 
+// 쳐다보기: 서 있을 때 화면 정가운데(약 ±8°)에 머리가 있고 2.6m 안인 승객 한 명만 쳐다본 걸로 침
+// 초당 화가 오르는 양 / 안 쳐다볼 때 풀리는 양 (100이 되면 폭발. 10이면 10초 내내 쳐다봐야 폭발)
+const STARE_UP = 10, STARE_DOWN = 20;
+function whoStared(player, fw) {
+  if (player.seat) return null;
+  let best = null, bd = .99;
+  const hp = new THREE.Vector3();
+  for (const p of P) {
+    if (p.state !== 'seated') continue;
+    p.head.getWorldPosition(hp);
+    const v = hp.sub(C.position), d = v.length(); v.y = 0; v.normalize();
+    const dot = fw.dot(v);
+    if (d < 2.6 && dot > bd) { bd = dot; best = p; }
+  }
+  return best;
+}
 // 매 프레임: 이동, 쳐다보기 판정, 말풍선. 반환값: { maxAnger, exploded }
 function updatePassengers(dt, player, phase, pt) {
   const fw = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   let maxAnger = 0, exploded = null;
+  const stared = whoStared(player, fw);
   for (const p of P.slice()) {
     if (p.state === 'leave') {
       // 통로로 나와서 가까운 문까지 걷고, 문 앞에서 옆으로 빠진다
-      const pos = p.g.position, spd = p.rush ? 3.8 : 1.5, tx = pos.x > 0 ? DOOR_X : -DOOR_X;
+      const pos = p.g.position, spd = p.rush ? 3.8 : 1.5, tx = p.exitX ?? (p.exitX = nearDoor(pos.x));
       if (p.exitZ === undefined) p.exitZ = pos.z === 0 ? doorZ() : Math.sign(pos.z) * DOOR_Z;
-      const near = Math.abs(tx - pos.x) < 1.3;
-      const tz = near ? p.exitZ : Math.sign(pos.z || 1) * Math.min(Math.abs(pos.z), .7);
+      const near = Math.abs(tx - pos.x) < .9;
+      const tz = near ? p.exitZ : Math.sign(pos.z || 1) * Math.min(Math.abs(pos.z), .45);
       pos.x += Math.sign(tx - pos.x) * Math.min(Math.abs(tx - pos.x), spd * dt);
       pos.z += Math.sign(tz - pos.z) * Math.min(Math.abs(tz - pos.z), spd * dt);
       if (Math.abs(tx - pos.x) < .1 && Math.abs(p.exitZ - pos.z) < .15) rmP(p);
@@ -592,14 +617,14 @@ function updatePassengers(dt, player, phase, pt) {
     if (p === ajumma && p.state !== 'seated') seekSeat(p, dt, 1.5 * DIFF.ajumma);
     if (p.state !== 'seated') {
       const gl = GLARE_LINES[p.type];
-      p.bub.set(p.glare ? gl[(p.seed + Math.floor(performance.now() / 3200)) % gl.length] : (p.state === 'board' && p.delay < 0 && p.wantDoor && p.target && Math.abs(p.target.x) > 5 ? '👀 문 앞 자리!' : ''), p.glare ? '#ffe3ec' : '#fff');
+      p.bub.set(p.glare ? gl[(p.seed + Math.floor(performance.now() / 3200)) % gl.length] : (p.state === 'board' && p.delay < 0 && p.wantDoor && p.target && p.target.door ? '👀 문 앞 자리!' : ''), p.glare ? '#ffe3ec' : '#fff');
       continue;
     }
     // 쳐다보기: 서 있고, 3m 안, 화면 가운데에 머리가 있으면
     const hp = new THREE.Vector3(); p.head.getWorldPosition(hp);
     const v = hp.sub(C.position); const d = v.length(); v.y = 0; v.normalize();
-    const stare = !player.seat && d < 3 && fw.dot(v) > .96;
-    p.anger = Math.max(0, p.anger + (stare ? 28 : -10) * dt);
+    const stare = p === stared;
+    p.anger = Math.max(0, p.anger + (stare ? STARE_UP : -STARE_DOWN) * dt);
     maxAnger = Math.max(maxAnger, p.anger);
     if (p.anger >= 100) { exploded = p; break; }
 
@@ -612,7 +637,18 @@ function updatePassengers(dt, player, phase, pt) {
     p.bub.set(b, bg);
     p.mood = a ? (a.min >= 75 ? 'angry' : a.min >= 50 ? 'sigh' : 'glare') : (p.type === 'sleeper' ? 'sleep' : 'neutral');
   }
-  for (const p of P) animateP(p, dt, player);
+  // 머리 위 표시: 이름표는 화면 가운데로 보고 있는 한 사람만, 말풍선은 9m 안만. 크기는 거리에 맞춰 작고 고르게
+  let look = null, best = .975;
+  for (const p of P) {
+    animateP(p, dt, player);
+    const hp = p.g.position, dx = hp.x - C.position.x, dz = hp.z - C.position.z, d = Math.hypot(dx, dz);
+    const dot = d > .01 ? (fw.x * dx + fw.z * dz) / d : 0;
+    if (d < 5 && dot > best) { best = dot; look = p; }
+    p.tag.visible = false;
+    p.bub.visible = !!p.bub.text && near(p.bub, BUB_H, 9, hp.x, hp.z);
+  }
+  if (look) { look.tag.visible = near(look.tag, TAG_H, 5, look.g.position.x, look.g.position.z); }
+  for (const p of P) p.bub.position.y = p.tag.position.y + (p.tag.visible ? .17 : 0);
   updateSeatMarks();
   return { maxAnger, exploded };
 }

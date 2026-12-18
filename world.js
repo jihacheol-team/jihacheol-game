@@ -1,7 +1,7 @@
 // ① 월드·연출 담당: 지하철 칸, 조명, 문, 창밖(터널·역), 흔들림, 카메라
 // 다른 파일에서 쓰는 것: S(씬), C(카메라), R(렌더러), box(), label(), updateWorld(), updateCamera()
 // 객차는 서울 2호선 신형 전동차, 역은 스크린도어가 있는 지하 상대식 승강장을 본떴다.
-// 좌표: x = 열차 진행 방향(+x 쪽으로 달림), z = 양쪽 벽(±2.3), y = 높이(바닥 0). 1 ≈ 1m
+// 좌표: x = 열차 진행 방향(+x 쪽으로 달림), z = 양쪽 벽(±1.5), y = 높이(바닥 0). 1 ≈ 1m
 // game.js의 STATIONS, st, phase, pt, TIMING을 읽기만 한다 (역 위치·안내 방송 맞추기용)
 
 const R = new THREE.WebGLRenderer({ antialias: true });
@@ -278,13 +278,60 @@ function drawAd(g, w, h, i) {
 const carAds = ADS.map((_, i) => basic(0xe8e8e8, ctex(1024, 140, (g, w, h) => drawAd(g, w, h, i))));
 const stationAds = ADS.map((_, i) => basic(0xffffff, ctex(512, 226, (g, w, h) => drawAd(g, w, h, i + 1))));
 
-// ---- 객차 ----
-pl(22, 4.6, lam(0xffffff, floorTex), 0, 0, 0, 'up'); // 바닥
-pl(22, 1.7, new THREE.MeshLambertMaterial({ map: ventTex, emissive: 0x6a6c6c, emissiveMap: ventTex }), 0, 2.5, 0, 'down'); // 천장 가운데 (환기구)
+// ---- 객차 (서울 2호선 신형 전동차를 본뜸) ----
+// 폭 약 3.8m, 한쪽 벽에 문 4개, 문 사이마다 7인석, 객차 양 끝에 3인 노약자석 → 한쪽 27자리, 모두 54자리
+const CAR_W = 1.8, CAR_OUT = 1.92;                 // 안쪽 벽 |z|, 바깥 차체 |z| (통로가 넓은 신형 전동차 느낌)
+const DOORS_X = [-8.1, -2.7, 2.7, 8.1], DOOR_W = 1.3; // 문 가운데 x (양쪽 벽이 같음)
+const SEAT_W = .48, SEAT_Z = 1.41;                 // 한 자리 폭, 방석 가운데 |z|
+const AISLE = .8;                                  // 서서 다닐 수 있는 통로 |z| (문 앞은 더 들어감)
+const GAP = .53;                                   // 예전(폭 4.9m) 객차에 맞춰 만든 승강장·터널을 선로 쪽으로 당기는 거리
+const BENCHES = [[-7.08, -3.72], [-1.68, 1.68], [3.72, 7.08]]; // 7인석 x 범위
+const PRIO_BENCHES = [[-10.64, -9.2], [9.2, 10.64]];           // 3인 노약자석 x 범위
+const seatXs = bs => bs.flatMap(([a, b]) => Array.from({ length: Math.round((b - a) / SEAT_W) }, (_, i) => +(a + SEAT_W * (i + .5)).toFixed(3)));
+const SEAT_XS = seatXs(BENCHES), PRIO_XS = seatXs(PRIO_BENCHES); // passengers.js가 자리 목록으로 씀
+const nearDoor = x => DOORS_X.reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a);
+// 문과 문 사이 벽 구간, 구간마다 창문 (긴 구간은 2개, 끝 구간은 1개). 창 = [cx, cy, w, h, r]
+const PIERS = [[-10.95, -8.75], [-7.45, -3.35], [-2.05, 2.05], [3.35, 7.45], [8.75, 10.95]];
+const WINDOWS = PIERS.flatMap(([a, b]) => { const c = (a + b) / 2; return b - a > 3 ? [[c - .86, 1.45, 1.5, .82, .11], [c + .86, 1.45, 1.5, .82, .11]] : [[c, 1.45, .95, .82, .11]]; });
 
-// 좌석 재질: [방석, 가운데 누빔 패드, 등받이]
-const SEAT_BLUE = [lam(0x3d66b5, fabricTex), lam(0x2f5297, fabricTex), lam(0x3d66b5, quiltTex)];
-const SEAT_PRIO = [lam(0xd9603b, fabricTex), lam(0xb94a2d, fabricTex), lam(0xd9603b, quiltTex)];
+// 단면 pts([[|z|, y], ...])를 x0~x1로 늘인 곡면 (s = 벽 쪽 ±1). 양면으로 그림
+function ribbon(pts, x0, x1, s, m, p = S) {
+  const pos = [], uv = [], idx = [];
+  let acc = 0;
+  pts.forEach(([z, y], i) => {
+    if (i) acc += Math.hypot(z - pts[i - 1][0], y - pts[i - 1][1]);
+    pos.push(x0, y, z * s, x1, y, z * s); uv.push(0, acc, x1 - x0, acc);
+  });
+  for (let i = 0; i < pts.length - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  m.side = THREE.DoubleSide;
+  const o = new THREE.Mesh(g, m); p.add(o); return o;
+}
+function curve(a, c, b, n = 8) { // a → b 로 휘는 2차 곡선 위의 점들 (c = 당기는 점)
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = i / n, u = 1 - t;
+    return [u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]];
+  });
+}
+
+// 재질: 흰 FRP 벽(살짝 광택), 천장, 반질반질한 바닥
+const panelMat = new THREE.MeshStandardMaterial({ color: 0xf3f4f1, roughness: .28, metalness: .05, envMap: ENV, envMapIntensity: .8 });
+const carCeil = new THREE.MeshStandardMaterial({ color: 0xf6f7f4, emissive: 0x6c6e6e, roughness: .35, metalness: .05, envMap: ENV, envMapIntensity: .6 });
+const coveMat = new THREE.MeshStandardMaterial({ color: 0xe9ebe8, emissive: 0x3a3c3c, roughness: .3, metalness: .05, envMap: ENV, envMapIntensity: .7 });
+floorTex.repeat.set(8, 1.4);
+const carFloor = new THREE.MeshStandardMaterial({ color: 0xffffff, map: floorTex, roughness: .22, metalness: 0, envMap: ENV, envMapIntensity: .8 });
+pl(22, CAR_W * 2, carFloor, 0, 0, 0, 'up'); // 바닥
+pl(22, .76, new THREE.MeshLambertMaterial({ color: 0x9aa0a4, map: ventTex, emissive: 0x303436, emissiveMap: ventTex }), 0, 2.468, 0, 'down'); // 천장 가운데 (환기구, 짙은 회색)
+
+// 좌석 재질: [방석, 엉덩이 패드, 등받이]. 일반석은 파랑, 노약자석은 빨강
+const fabricMat = (c, map) => new THREE.MeshStandardMaterial({ color: c, map, roughness: .92, metalness: 0 });
+const SEAT_BLUE = [fabricMat(0x2b3b7c, fabricTex), fabricMat(0x24336c, fabricTex), fabricMat(0x2b3b7c, quiltTex)];
+const SEAT_PRIO = [fabricMat(0xd65a7c, fabricTex), fabricMat(0xbf4a6c, fabricTex), fabricMat(0xd65a7c, quiltTex)];
+const shellMat = new THREE.MeshStandardMaterial({ color: 0xe6e9ec, roughness: .28, metalness: .05, envMap: ENV, envMapIntensity: .8 }); // 의자 셸 (흰 플라스틱)
+const partMat = new THREE.MeshStandardMaterial({ color: 0xb4b9be, roughness: .4, metalness: .2, envMap: ENV, side: THREE.DoubleSide }); // 좌석 끝 회색 칸막이
 const heaterMat = lam(0xffffff, grillTex);
 const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false });
 const aoRoundMat = new THREE.MeshBasicMaterial({ map: aoRoundTex, transparent: true, depthWrite: false });
@@ -298,49 +345,59 @@ const gripGeo = new THREE.CylinderGeometry(.017, .017, .1, 10); gripGeo.rotateZ(
 const strapGeo = rboxGeo(.034, .2, .012, .005);
 const buckleGeo = rboxGeo(.044, .03, .022, .008);
 const clampGeo = new THREE.CylinderGeometry(.027, .027, .055, 12); clampGeo.rotateZ(Math.PI / 2);
-const ringMat = lam(0xf4f4f0), strapMat = lam(0x8d9296), gripMat = lam(0x2b2d30);
+const ringMat = new THREE.MeshStandardMaterial({ color: 0xd9dde1, roughness: .25, metalness: 0, envMap: ENV, envMapIntensity: .6 });
+const ringRed = new THREE.MeshStandardMaterial({ color: 0xc8303a, roughness: .25, metalness: 0, envMap: ENV, envMapIntensity: .6 }); // 노약자석 앞 빨간 손잡이
+const bracketMat = new THREE.MeshStandardMaterial({ color: 0xf2f3f1, roughness: .25, metalness: .05, envMap: ENV }); // 손잡이 봉을 거는 흰 곡선 받침
+const strapMat = lam(0x8d9296), gripMat = lam(0x2b2d30);
 
 function decal(w, h, m, x, z, rotZ = 0) { // 바닥에 깔리는 그림자
   const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
   o.position.set(x, .003, z); o.rotation.set(-Math.PI / 2, 0, rotZ); o.renderOrder = 1; S.add(o); return o;
 }
-function pole(x, z, y0 = 0, y1 = 2.38) { // 세로 봉 + 바닥·천장 받침
+function pole(x, z, y0 = 0, y1 = 2.44) { // 세로 봉 + 바닥·천장 받침
   cyl(.022, y1 - y0, M.steel, x, (y0 + y1) / 2, z, 'y', S, 16);
   cyl(.05, .02, M.steel, x, y0 + .01, z, 'y', S, 20);
   cyl(.035, .04, M.steel, x, y0 + .04, z, 'y', S, 16);
   cyl(.045, .03, M.steel, x, y1 - .015, z, 'y', S, 20);
   if (y0 === 0) decal(.35, .35, aoRoundMat, x, z);
 }
-// 한 사람 자리: 방석(위가 .645), 누빔 패드, 등받이, 허리 받침, 받침판
+// 한 사람 자리 (폭 w): 흰 플라스틱 셸 위에 남색 방석(위가 .645)과 등 쿠션, 받침판
 function seatUnit(x, w, s, mats) {
-  const [cm, pm, bm] = mats;
-  rbox(w, .15, .58, .065, cm, x, .57, 1.86 * s);
-  rbox(w - .24, .014, .4, .006, pm, x, .645, 1.87 * s);
-  const b = rbox(w, .52, .11, .05, bm, x, .91, 2.16 * s); b.rotation.x = .1 * s;
-  const l = rbox(w - .18, .2, .06, .03, bm, x, .8, 2.09 * s); l.rotation.x = .1 * s;
-  rbox(w - .02, .03, .52, .012, M.brushed, x, .48, 1.9 * s);
+  const [cm, pm, bm] = mats, Z = v => (CAR_W - v) * s; // v = 벽에서 떨어진 거리
+  rbox(w, .07, .5, .03, shellMat, x, .55, Z(.4));
+  rbox(w - .06, .08, .44, .035, cm, x, .605, Z(.42));
+  rbox(w - .16, .012, .26, .006, pm, x, .646, Z(.44));
+  const sh = rbox(w, .6, .05, .025, shellMat, x, .9, Z(.11)); sh.rotation.x = .12 * s;
+  const b = rbox(w - .07, .46, .06, .03, bm, x, .91, Z(.16)); b.rotation.x = .12 * s;
+  rbox(w - .02, .025, .46, .01, M.brushed, x, .5, Z(.39));
 }
-function bench(x0, x1, s, mats, n) { // n자리 긴 의자 + 히터 + 끝 덮개 + 바닥 그림자
-  const w = (x1 - x0) / n;
-  for (let i = 0; i < n; i++) seatUnit(x0 + w * (i + .5), w - .06, s, mats);
-  rbox(x1 - x0 - .1, .26, .34, .04, heaterMat, (x0 + x1) / 2, .26, 2.08 * s);
-  for (const x of [x0, x1]) rbox(.03, .24, .6, .012, M.brushed, x, .52, 1.88 * s);
-  decal(x1 - x0 + .2, .95, aoMat, (x0 + x1) / 2, 1.85 * s, s > 0 ? Math.PI : 0);
+function bench(x0, x1, s, mats) { // 한 자리씩 나뉜 긴 의자 + 히터 + 끝 덮개 + 바닥 그림자
+  const n = Math.round((x1 - x0) / SEAT_W), w = (x1 - x0) / n, Z = v => (CAR_W - v) * s;
+  for (let i = 0; i < n; i++) seatUnit(x0 + w * (i + .5), w - .022, s, mats);
+  rbox(x1 - x0 - .06, .3, .3, .04, heaterMat, (x0 + x1) / 2, .27, Z(.3));
+  for (const x of [x0, x1]) rbox(.03, .26, .5, .012, M.brushed, x, .5, Z(.38));
+  decal(x1 - x0 + .2, .8, aoMat, (x0 + x1) / 2, Z(.4), s > 0 ? Math.PI : 0);
 }
-// 좌석 끝 칸막이: 둥글게 구부린 스테인리스 틀 + 유리
+// 좌석 끝 칸막이: 둥글게 구부린 스테인리스 틀 + 회색 판
 function partition(x, s) {
-  const zs = z => z * s;
-  tube([[x, .38, zs(2.28)], [x, .38, zs(1.66)], [x, .44, zs(1.55)], [x, .56, zs(1.51)], [x, 1.32, zs(1.51)], [x, 1.44, zs(1.55)], [x, 1.5, zs(1.66)], [x, 1.5, zs(2.28)]], .019, M.steel);
-  const g = new THREE.Mesh(new THREE.ShapeGeometry(rr(new THREE.Shape(), -.33, -.5, .66, 1.0, .08), 6), M.glass);
-  g.position.set(x, .94, zs(1.91)); g.rotation.y = Math.PI / 2; S.add(g);
-  for (const y of [.38, 1.5]) cyl(.03, .03, M.steel, x, y, zs(2.27), 'z', S, 12); // 벽 고정쇠
+  const zs = v => (CAR_W - v) * s;
+  tube([[x, .38, zs(.02)], [x, .38, zs(.6)], [x, .44, zs(.71)], [x, .56, zs(.75)], [x, 1.32, zs(.75)], [x, 1.44, zs(.71)], [x, 1.5, zs(.6)], [x, 1.5, zs(.02)]], .019, M.steel);
+  const g = new THREE.Mesh(new THREE.ShapeGeometry(rr(new THREE.Shape(), -.32, -.52, .64, 1.04, .1), 6), partMat);
+  g.position.set(x, .94, zs(.38)); g.rotation.y = Math.PI / 2; S.add(g);
+  for (const y of [.38, 1.5]) cyl(.03, .03, M.steel, x, y, zs(.03), 'z', S, 12); // 벽 고정쇠
 }
-function strap(x, y, z) { // 손잡이 하나: 봉 고정쇠, 끈, 버클, 세모 고리, 그립
+function bentPole(x, s) { // 좌석 끝 봉: 바닥에서 곧게 올라가다 벽 위 천장 쪽으로 휘어 들어감
+  const Z = v => (CAR_W - v) * s;
+  tube([[x, .02, Z(.8)], [x, 1.0, Z(.8)], [x, 1.72, Z(.8)], [x, 2.02, Z(.66)], [x, 2.2, Z(.44)], [x, 2.28, Z(.3)]], .021, M.steel, false, S, 40);
+  cyl(.05, .02, M.steel, x, .01, Z(.8), 'y', S, 20);
+  decal(.35, .35, aoRoundMat, x, Z(.8));
+}
+function strap(x, y, z, rm = ringMat) { // 손잡이 하나: 봉 고정쇠, 끈, 버클, 세모 고리, 그립
   const add = (geo, m, yy) => { const o = new THREE.Mesh(geo, m); o.position.set(x, yy, z); S.add(o); return o; };
   add(clampGeo, gripMat, 1.95);
   const st = add(strapGeo, strapMat, y + .19); st.scale.y = (1.93 - (y + .1)) / .2; st.position.y = (1.93 + y + .1) / 2;
   add(buckleGeo, gripMat, y + .1);
-  add(ringGeo, ringMat, y);
+  add(ringGeo, rm, y);
   add(gripGeo, gripMat, y - .05);
 }
 const ledTex = ctex(1024, 128);
@@ -355,7 +412,7 @@ const stickerMat = basic(0xffffff, ctex(256, 96, (g, w, h) => {
   fit(g, '기대지 마세요', 92, 36, 156, 30); fit(g, 'Do not lean', 92, 68, 156, 22, '600');
 }));
 const prioSign = basic(0xffffff, ctex(512, 128, (g, w, h) => {
-  g.fillStyle = '#d9603b'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#d94a4f'; g.fillRect(0, 0, w, h);
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   fit(g, '노약자 · 장애인 · 임산부 보호석', w / 2, 50, w - 40, 40); fit(g, 'Priority Seats', w / 2, 96, w - 40, 26, '600');
 }));
@@ -371,83 +428,90 @@ function leaf(p, w, h, z, face, sticker) {
   return g;
 }
 const doorLeaves = []; // { g, x0, o }
+// 벽 위쪽 단면: 광고판이 붙는 비탈 → 둥글게 휘어 천장으로 (y 2.05 → 2.44)
+const BAND = [[CAR_W, 2.05], [CAR_W - .28, 2.26]];
+const COVE = curve(BAND[1], [CAR_W - .46, 2.4], [CAR_W - .58, 2.42], 6);
+const LIGHT = [[CAR_W - .58, 2.42], [CAR_W - 1.0, 2.458]];  // 길게 이어진 조명 패널
+const GREEN = [[CAR_W - 1.0, 2.458], [CAR_W - 1.05, 2.461]]; // 2호선 초록 줄
+const CEIL = [[CAR_W - 1.05, 2.461], [.38, 2.468]];
+const onBand = (xc, len, s, m, a = .1, b = .9, off = .004) => // 비탈 a~b 부분에 붙는 판 (광고, 노선도)
+  slab(xc, len, CAR_W - .28 * a, 2.05 + .21 * a, CAR_W - .28 * b, 2.05 + .21 * b, s, m, off);
 
 for (const s of [-1, 1]) {
-  const z = 2.3 * s, f = wallFace(s);
-  // 가운데 벽: 모서리가 둥근 창문 3개, 고무 패킹, 창 아래 턱
-  bx(15.9, .98, .05, M.panel, 0, .49, z);
-  const WIN = [-4.817, 0, 4.817].map(cx => [cx, 1.43, 4.35, .8, .12]);
-  holed(-7.95, 7.95, .98, 2.05, WIN, .06, M.panel, z);
-  for (const [cx, cy, w, h, r] of WIN) {
-    gasket(cx, cy, w, h, r, .028, .07, M.rubber, z);
-    pl(w + .1, h + .1, M.glass, cx, cy, 2.32 * s, f);
+  const f = wallFace(s), Z = v => (CAR_W - v) * s;
+  // 벽: 문 사이 구간마다 모서리가 둥근 창문, 고무 패킹, 창 아래 턱
+  for (const [a, b] of PIERS) {
+    const wins = WINDOWS.filter(w => w[0] > a && w[0] < b);
+    holed(a, b, 0, 2.05, wins, .05, panelMat, CAR_W * s);
+    for (const [cx, cy, w, h, r] of wins) {
+      gasket(cx, cy, w, h, r, .028, .07, M.rubber, CAR_W * s);
+      pl(w + .1, h + .1, M.glass, cx, cy, (CAR_W + .02) * s, f);
+      rbox(w + .08, .025, .07, .01, M.brushed, cx, cy - h / 2 - .02, Z(.03));
+    }
   }
-  rbox(14.4, .025, .07, .01, M.brushed, 0, 1.0, 2.26 * s);
-  // 위쪽 광고판 띠, 천장 비탈면, LED 조명 줄
-  slab(0, 22, 2.3, 2.05, 1.95, 2.32, s, M.ceil);
-  slab(0, 22, 1.95, 2.32, .85, 2.5, s, M.ceil);
-  bx(22, .02, .14, M.led, 0, 2.47, .97 * s);
-  bx(22, .015, .02, M.brushed, 0, 2.47, 1.06 * s);
-  for (let i = 0; i < 6; i++) {
-    const x = -6 + 2.4 * i;
-    const fr = slab(x, 2.22, 2.3 - .35 * .1, 2.05 + .27 * .1, 2.3 - .35 * .9, 2.05 + .27 * .9, s, M.brushed, .002);
-    slab(x, 2.15, 2.3 - .35 * .14, 2.05 + .27 * .14, 2.3 - .35 * .86, 2.05 + .27 * .86, s, carAds[(i + (s > 0 ? 0 : 3)) % 6], .004);
+  // 위쪽: 광고판 비탈, 둥근 천장, LED 조명 줄
+  ribbon(BAND, -11, 11, s, coveMat);
+  ribbon(COVE, -11, 11, s, carCeil);
+  ribbon(LIGHT, -11, 11, s, basic(0xffffff));
+  ribbon(GREEN, -11, 11, s, basic(0x1f9e54));
+  ribbon(CEIL, -11, 11, s, carCeil);
+  for (const [a, b] of PIERS) {
+    const c = (a + b) / 2;
+    if (b - a > 3) for (const o of [-1, 1]) {
+      const k = Math.round(c / 5.4 + 2) * 2 + (o > 0 ? 1 : 0) + (s > 0 ? 0 : 3);
+      onBand(c + o * .95, 1.78, s, M.brushed, .06, .94, .002);
+      onBand(c + o * .95, 1.7, s, carAds[k % 6]);
+    } else onBand(c, 1.5, s, prioSign, .15, .85);
   }
 
-  // 좌석 (가운데 6자리: game의 자리 x = -6 ~ 6, 2.4 간격에 맞춤)
-  bench(-7.2, 7.2, s, SEAT_BLUE, 6);
-  // 칸막이, 세로 봉
-  for (const e of [-1, 1]) { partition(7.3 * e, s); pole(7.3 * e, 1.5 * s); }
-  pole(0, 1.5 * s);
+  // 좌석: 문 사이 7인석, 양 끝 노약자석. 칸막이와 세로 봉 (7인석은 3|4 자리 사이에 봉 하나)
+  for (const [a, b] of BENCHES) {
+    bench(a, b, s, SEAT_BLUE);
+    for (const x of [a - .04, b + .04]) { partition(x, s); bentPole(x, s); }
+    bentPole(a + SEAT_W * 3, s);
+  }
+  for (const [a, b] of PRIO_BENCHES) {
+    bench(a, b, s, SEAT_PRIO);
+    const xin = Math.abs(a) < Math.abs(b) ? a - .04 : b + .04; // 문 쪽 끝
+    partition(xin, s); bentPole(xin, s);
+  }
   // 손잡이 봉 (천장에 매달림), 손잡이
-  cyl(.018, 14.6, M.steel, 0, 1.95, 1.5 * s, 'x', S, 16);
-  for (let x = -7.2; x <= 7.21; x += 2.4) {
-    cyl(.011, .42, M.steel, x, 2.16, 1.5 * s, 'y', S, 8);
-    cyl(.026, .05, M.steel, x, 1.95, 1.5 * s, 'x', S, 12);
+  cyl(.018, 21.4, M.steel, 0, 1.95, Z(.8), 'x', S, 16);
+  for (let x = -10.2; x <= 10.21; x += 2.04) {
+    tube([[x, 2.3, Z(.26)], [x, 2.26, Z(.5)], [x, 2.12, Z(.7)], [x, 1.97, Z(.8)]], .028, bracketMat, false, S, 20); // 흰 곡선 받침
+    cyl(.026, .05, M.steel, x, 1.95, Z(.8), 'x', S, 12);
   }
-  for (let x = -6.9, k = 0; x <= 6.95; x += .6, k++) strap(x, k % 3 === 1 ? 1.6 : 1.68, 1.5 * s);
-  // 선반: 받침대 + 앞 봉 + 가는 봉
-  for (let x = -7.2; x <= 7.21; x += 2.4) {
-    tube([[x, 1.94, 2.28 * s], [x, 1.9, 2.15 * s], [x, 1.91, 1.95 * s], [x, 1.95, 1.88 * s]], .014, M.brushed, false, S, 16);
-  }
-  cyl(.016, 14.4, M.steel, 0, 1.95, 1.88 * s, 'x', S, 12);
-  for (const zz of [1.96, 2.04, 2.12, 2.2]) cyl(.008, 14.4, M.steel, 0, 1.915, zz * s, 'x', S, 6);
-
-  // 객차 양 끝 (노약자석 쪽)
-  for (const e of [-1, 1]) {
-    const xc = 10.125 * e;
-    bx(1.75, .98, .05, M.panel, xc, .49, z);
-    const hole = [10.425 * e, 1.43, .72, .8, .1];
-    holed(Math.min(9.25 * e, 11 * e), Math.max(9.25 * e, 11 * e), .98, 2.05, [hole], .06, M.panel, z);
-    gasket(...hole, .028, .07, M.rubber, z);
-    pl(.82, .9, M.glass, hole[0], 1.43, 2.32 * s, f);
-    bench(Math.min(9.45 * e, 10.95 * e), Math.max(9.45 * e, 10.95 * e), s, SEAT_PRIO, 2);
-    partition(9.4 * e, s); pole(9.4 * e, 1.5 * s);
-    cyl(.018, 1.6, M.steel, 10.2 * e, 1.95, 1.5 * s, 'x', S, 16);
-    strap(10.0 * e, 1.66, 1.5 * s); strap(10.6 * e, 1.66, 1.5 * s);
-    slab(10.15 * e, 1.5, 2.3 - .35 * .15, 2.05 + .27 * .15, 2.3 - .35 * .85, 2.05 + .27 * .85, s, prioSign, .004);
+  for (const [a, b] of BENCHES.concat(PRIO_BENCHES))
+    for (let x = a + .24, k = 0; x < b; x += .48, k++) strap(x, k % 3 === 1 ? 1.6 : 1.68, Z(.8), Math.abs(x) > 9 ? ringRed : ringMat);
+  // 선반: 받침대 + 앞 봉 + 가는 봉 (의자 위에만)
+  for (const [a, b] of BENCHES.concat(PRIO_BENCHES)) {
+    const n = Math.max(1, Math.round((b - a) / 1.2));
+    for (let i = 0; i <= n; i++) {
+      const x = a + (b - a) * i / n;
+      tube([[x, 1.94, Z(.02)], [x, 1.9, Z(.15)], [x, 1.91, Z(.35)], [x, 1.95, Z(.42)]], .014, M.brushed, false, S, 16);
+    }
+    cyl(.016, b - a, M.steel, (a + b) / 2, 1.95, Z(.42), 'x', S, 12);
+    for (const v of [.34, .26, .18, .1]) cyl(.008, b - a, M.steel, (a + b) / 2, 1.915, Z(v), 'x', S, 6);
   }
 
-  // 출입문 (x = ±8.6): 문틀, 두 짝 문, 문 위 LED 안내판, 노선도, 닫힘 경고등
-  for (const e of [-1, 1]) {
-    const dx = 8.6 * e;
-    bx(1.3, .15, .05, M.panel, dx, 1.975, z);
-    for (const o of [-1, 1]) rbox(.07, 1.92, .1, .025, M.steel, dx + o * .685, .96, z);
-    rbox(1.44, .06, .1, .025, M.steel, dx, 1.92, z);
-    for (const o of [-1, 1]) pole(dx + o * .82, 2.12 * s, 0, 2.17); // 문 옆 손잡이 봉
-    pl(1.3, .24, M.brushed, dx, .003, 2.2 * s, 'up');
-    pl(1.3, .07, M.yellow, dx, .004, 2.03 * s, 'up');
+  // 출입문 4개: 문틀, 두 짝 문, 문 위 LED 안내판, 노선도, 닫힘 경고등, 문 옆 봉
+  for (const dx of DOORS_X) {
+    bx(DOOR_W, .15, .05, panelMat, dx, 1.975, CAR_W * s);
+    for (const o of [-1, 1]) rbox(.07, 1.92, .1, .025, M.steel, dx + o * .685, .96, CAR_W * s);
+    rbox(1.44, .06, .1, .025, M.steel, dx, 1.92, CAR_W * s);
+    for (const o of [-1, 1]) pole(dx + o * .8, Z(.18), 0, 2.15);
+    pl(DOOR_W, .24, M.brushed, dx, .003, Z(.1), 'up');
+    pl(DOOR_W, .07, M.yellow, dx, .004, Z(.27), 'up');
     for (const o of [-1, 1]) {
       const g = leaf(S, .66, 1.9, 0, f, true);
-      g.position.set(dx + o * .33, 0, 2.36 * s);
+      g.position.set(dx + o * .33, 0, (CAR_W + .055) * s);
       bx(.025, 1.9, .05, M.rubber, -o * .32, .95, 0, g);
       doorLeaves.push({ g, x0: dx, o, w: .66 });
     }
-    rbox(.94, .15, .045, .02, M.dark, dx, 1.975, (2.3 - .04) * s);
-    pl(.86, .1, ledMat, dx, 1.975, (2.3 - .065) * s, f);
-    const lamp = bx(.05, .05, .03, basic(0x3a0a0a), dx + .55 * e * s, 1.975, (2.3 - .04) * s);
-    lamps.push(lamp);
-    slab(dx, 1.25, 2.3 - .35 * .1, 2.05 + .27 * .1, 2.3 - .35 * .9, 2.05 + .27 * .9, s, basic(0xffffff, mapTex[s]), .004);
+    rbox(.94, .15, .045, .02, M.dark, dx, 1.975, Z(.04));
+    pl(.86, .1, ledMat, dx, 1.975, Z(.065), f);
+    lamps.push(bx(.05, .05, .03, basic(0x3a0a0a), dx + .55 * s, 1.975, Z(.04)));
+    onBand(dx, 1.25, s, basic(0xffffff, mapTex[s]));
   }
 }
 
@@ -457,7 +521,7 @@ const nextCar = ctex(256, 512, (g, w, h) => {
   g.fillStyle = '#c9ccca'; g.fillRect(0, 0, w, h);
   g.fillStyle = '#eef0ef'; poly(g, [[0, 0], [w, 0], [vx + 34, vy - 46], [vx - 34, vy - 46]]);
   g.fillStyle = '#8f918c'; poly(g, [[0, h], [w, h], [vx + 34, vy + 70], [vx - 34, vy + 70]]);
-  g.fillStyle = '#3d66b5';
+  g.fillStyle = '#3a63b8';
   poly(g, [[0, h * .66], [vx - 34, vy + 36], [vx - 34, vy + 48], [0, h * .76]]);
   poly(g, [[w, h * .66], [vx + 34, vy + 36], [vx + 34, vy + 48], [w, h * .76]]);
   g.strokeStyle = '#ffffff'; g.lineWidth = 7;
@@ -467,22 +531,22 @@ const nextCar = ctex(256, 512, (g, w, h) => {
 });
 for (const e of [-1, 1]) {
   const xw = 11 * e, f = e > 0 ? 'nx' : 'px';
-  for (const zz of [-1.4, 1.4]) pl(1.8, 2.5, M.panel, xw, 1.25, zz, f);
-  pl(1.0, .5, M.panel, xw, 2.25, 0, f);
+  for (const zz of [-1, 1]) pl(CAR_W - .5, 2.5, panelMat, xw, 1.25, zz * (CAR_W + .5) / 2, f);
+  pl(1.0, .5, panelMat, xw, 2.25, 0, f);
   bx(.05, 1.0, 1.0, M.steel, xw, .5, 0);
   bx(.05, .25, 1.0, M.steel, xw, 1.875, 0);
   for (const zz of [-.45, .45]) bx(.05, .75, .1, M.steel, xw, 1.375, zz);
   pl(.8, .75, M.glass, xw - .03 * e, 1.375, 0, f);
   pl(1.0, 2.0, basic(0xffffff, nextCar), xw + .4 * e, 1.0, 0, f);
-  bx(.1, .55, .32, M.red, xw - .05 * e, .45, -1.7); // 소화기함
-  bx(.03, .32, .22, M.brushed, xw - .02 * e, 1.35, 1.3); // 비상인터폰
-  cyl(.035, .02, M.red, xw - .04 * e, 1.4, 1.3, 'x');
+  bx(.1, .45, .26, M.red, xw - .05 * e, 1.25, -1.2); // 소화기함
+  bx(.03, .32, .22, M.brushed, xw - .02 * e, 1.35, 1.2); // 비상인터폰
+  cyl(.035, .02, M.red, xw - .04 * e, 1.4, 1.2, 'x');
   const dome = new THREE.Mesh(new THREE.SphereGeometry(.07, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.rubber);
-  dome.rotation.x = Math.PI; dome.position.set(xw - .5 * e, 2.5, 0); S.add(dome); // CCTV
+  dome.rotation.x = Math.PI; dome.position.set(xw - .5 * e, 2.44, 0); S.add(dome); // CCTV
 }
 
-// ---- 열차 겉모습 (승강장에서 보이는 면): 스테인리스 차체, 2호선 초록 띠, 앞뒤 칸 ----
-// 칸 번호: 진행 방향(+x) 맨 앞이 1호차. 우리 칸(cx = 0)은 3호차
+// ---- 열차 겉모습 (승강장에서 보이는 면): 반짝이는 스테인리스 차체, 둥근 지붕, 2호선 초록 띠, 앞뒤 칸 ----
+// 칸 번호: 진행 방향(+x) 맨 앞이 1호차. 우리 칸(cx = 0)은 3호차. 문 번호도 앞쪽 문이 1번
 const bodyTex = ctex(512, 512, (g, w, h) => { // 헤어라인 스테인리스 (512px = 2m)
   g.fillStyle = '#d4d8dc'; g.fillRect(0, 0, w, h);
   for (let i = 0; i < 2600; i++) { // 가로 결
@@ -494,9 +558,11 @@ const bodyTex = ctex(512, 512, (g, w, h) => { // 헤어라인 스테인리스 (5
   g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(3, 0, 1, h);
   g.fillStyle = 'rgba(60,65,70,.6)'; for (let y = 16; y < h; y += 64) g.fillRect(6, y, 3, 3); // 리벳
 }, .5, .5);
-const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bodyTex, metalness: .7, roughness: .38, envMap: ENV });
-const stripeMat = lam(0x00a84d), stripeDark = lam(0x00753a);
-const outGlass = new THREE.MeshStandardMaterial({ color: 0x1d2a33, metalness: .5, roughness: .06, envMap: ENV, transparent: true, opacity: .42, depthWrite: false, side: THREE.DoubleSide });
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bodyTex, metalness: .55, roughness: .3, envMap: ENV, envMapIntensity: 1.7 });
+const roofMat = new THREE.MeshStandardMaterial({ color: 0xc9ced3, map: bodyTex, metalness: .7, roughness: .4, envMap: ENV });
+const glossy = c => new THREE.MeshStandardMaterial({ color: c, metalness: .1, roughness: .22, envMap: ENV, envMapIntensity: .9 });
+const stripeMat = glossy(0x00a84d), stripeDark = glossy(0x00753a);
+const outGlass = new THREE.MeshStandardMaterial({ color: 0x1d2a33, metalness: .5, roughness: .04, envMap: ENV, transparent: true, opacity: .45, depthWrite: false, side: THREE.DoubleSide });
 const doorLampMat = basic(0xff3b30);
 const sideLED = basic(0xffffff, ctex(256, 64, (g, w, h) => { // 옆면 행선 표시기
   g.fillStyle = '#060606'; g.fillRect(0, 0, w, h);
@@ -514,101 +580,108 @@ const carNoMat = n => basic(0xffffff, ctex(256, 64, (g, w, h) => {
 }));
 const carInside = ctex(1024, 256, (g, w, h) => { // 옆 칸 안쪽 (창 너머로 보이는 맞은편 벽)
   g.fillStyle = '#e9ebe8'; g.fillRect(0, 0, w, h);
-  g.fillStyle = '#2b3036'; for (const x of [40, 380, 720]) g.fillRect(x, 70, 300, 90);
-  g.fillStyle = '#3d66b5'; g.fillRect(0, 170, w, 50);
-  g.fillStyle = '#2f5297'; g.fillRect(0, 205, w, 15);
+  g.fillStyle = '#2b3036'; for (let x = 10; x < w; x += 128) g.fillRect(x, 70, 108, 90);
+  g.fillStyle = '#3a63b8'; g.fillRect(0, 170, w, 50);
+  g.fillStyle = '#2c4f98'; for (let x = 0; x < w; x += 22) g.fillRect(x, 170, 2, 50);
   g.fillStyle = '#8f918c'; g.fillRect(0, 225, w, 31);
   g.fillStyle = '#9aa0a6'; for (let x = 20; x < w; x += 60) g.fillRect(x, 20, 3, 30);
 });
+const ROOF = curve([CAR_OUT, 2.45], [CAR_OUT, 2.82], [1.0, 2.86], 8).concat([[0, 2.92]]); // 둥근 지붕 단면
+const SKIRT = curve([CAR_OUT, -.3], [CAR_OUT, -.42], [CAR_OUT - .16, -.46], 5);        // 아래로 둥글게 말린 치마
+const doorNo = d => 4 - DOORS_X.indexOf(nearDoor(d)); // 앞(+x) 문부터 1, 2, 3, 4
 function carShell(cx, own) {
   const no = 3 - cx / 22;
   for (const s of [-1, 1]) {
-    const z = 2.43 * s, zo = 2.452 * s, fo = wallFace(-s); // fo: 바깥(승강장)을 보는 방향
-    const doors = [-1, 1].map(e => [cx + 8.6 * e, .955, 1.32, 1.93, .05]);
-    const wins = [-4.817, 0, 4.817].map(wx => [cx + wx, 1.43, 4.35, .8, .12])
-      .concat([-1, 1].map(e => [cx + 10.425 * e, 1.43, .72, .8, .1]));
-    holed(cx - 10.95, cx + 10.95, -.35, 2.6, doors.concat(wins), .04, bodyMat, z);
+    const z = (CAR_OUT - .02) * s, zo = (CAR_OUT + .002) * s, fo = wallFace(-s); // fo: 바깥(승강장)을 보는 방향
+    const doors = DOORS_X.map(d => [cx + d, .955, DOOR_W + .02, 1.93, .05]);
+    const wins = WINDOWS.map(([wx, ...r]) => [cx + wx, ...r]);
+    holed(cx - 10.95, cx + 10.95, -.3, 2.45, doors.concat(wins), .04, bodyMat, z);
     for (const w of wins) { // 바깥 창: 짙은 유리 + 고무 패킹
       gasket(...w, .035, .03, M.rubber, zo);
-      pl(w[2] + .02, w[3] + .02, outGlass, w[0], w[1], 2.448 * s, fo);
+      pl(w[2] + .02, w[3] + .02, outGlass, w[0], w[1], (CAR_OUT - .004) * s, fo);
     }
     for (const d of doors) gasket(...d, .03, .03, M.rubber, zo); // 문 둘레 고무
+    ribbon(ROOF, cx - 10.95, cx + 10.95, s, roofMat);
+    ribbon(SKIRT, cx - 10.95, cx + 10.95, s, bodyMat);
+    cyl(.02, 21.9, M.steel, cx, 2.47, (CAR_OUT + .005) * s, 'x', S, 8); // 지붕 빗물받이
     // 2호선 초록 띠 (창 아래 굵은 띠 + 창 위 가는 띠), 문 자리는 끊김
-    for (const [a, b] of [[-10.95, -9.3], [-7.9, 7.9], [9.3, 10.95]]) {
+    for (const [a, b] of PIERS) {
       const xm = cx + (a + b) / 2, w = b - a;
-      bx(w, .13, .012, stripeMat, xm, .9, 2.456 * s);
-      bx(w, .018, .013, stripeDark, xm, .825, 2.457 * s);
-      bx(w, .05, .012, stripeMat, xm, 1.93, 2.456 * s);
+      rbox(w, .13, .02, .008, stripeMat, xm, .9, (CAR_OUT + .004) * s);
+      rbox(w, .02, .02, .006, stripeDark, xm, .82, (CAR_OUT + .005) * s);
+      rbox(w, .05, .02, .008, stripeMat, xm, 1.96, (CAR_OUT + .004) * s);
     }
-    rbox(21.9, .14, .16, .06, bodyMat, cx, 2.62, 2.37 * s); // 지붕 모서리
-    bx(21.9, .04, .03, M.brushed, cx, -.02, 2.455 * s); // 바닥 높이 몰딩
-    for (const [e, dn] of [[1, 1], [-1, 4]]) {
-      const dx = cx + 8.6 * e;
-      rbox(.09, .05, .04, .015, doorLampMat, dx, 2.0, 2.46 * s); // 문 위 빨간 표시등
-      pl(.2, .1, plateMat(`${no}-${dn}`), dx + .82 * e, 1.78, 2.458 * s, fo); // 문 번호
-      rbox(.74, .2, .04, .03, M.dark, cx + 7.45 * e, 1.72, 2.46 * s); // 행선 표시기
-      pl(.68, .15, sideLED, cx + 7.45 * e, 1.72, 2.482 * s, fo);
+    bx(21.9, .04, .03, M.brushed, cx, -.02, (CAR_OUT + .005) * s); // 바닥 높이 몰딩
+    for (const d of DOORS_X) {
+      const dx = cx + d;
+      rbox(.09, .05, .04, .015, doorLampMat, dx, 2.02, (CAR_OUT + .01) * s); // 문 위 빨간 표시등
+      pl(.2, .1, plateMat(`${no}-${doorNo(d)}`), dx + .85, 1.78, (CAR_OUT + .006) * s, fo); // 문 번호
     }
-    pl(.6, .15, carNoMat(no), cx - 10.2, .45, 2.458 * s, fo); // 차량 번호
+    for (const e of [-1, 1]) { // 행선 표시기 (창 위)
+      rbox(.74, .2, .04, .03, M.dark, cx + 5.4 * e, 2.2, (CAR_OUT + .01) * s);
+      pl(.68, .15, sideLED, cx + 5.4 * e, 2.2, (CAR_OUT + .032) * s, fo);
+    }
+    pl(.6, .15, carNoMat(no), cx - 10.2, .45, (CAR_OUT + .006) * s, fo); // 차량 번호
     if (!own) {
-      for (const e of [-1, 1]) for (const o of [-1, 1]) { // 닫힌 문
+      for (const d of DOORS_X) for (const o of [-1, 1]) { // 닫힌 문
         const g = leaf(S, .66, 1.9, 0, wallFace(-s), false);
-        g.position.set(cx + 8.6 * e + o * .33, 0, 2.39 * s);
+        g.position.set(cx + d + o * .33, 0, (CAR_OUT - .06) * s);
       }
-      pl(21.9, 1.6, basic(0xffffff, carInside), cx, 1.2, -2.0 * s, wallFace(-s));
+      pl(21.9, 1.6, basic(0xffffff, carInside), cx, 1.2, -(CAR_W - .2) * s, wallFace(-s));
     }
   }
   if (!own) {
-    pl(21.9, 4.8, lam(0x8f918c), cx, 0, 0, 'up');
-    pl(21.9, 4.8, basic(0xe6e9ec), cx, 2.45, 0, 'down');
-    for (const e of [-1, 1]) pl(4.8, 2.6, lam(0x9aa0a6), cx + 10.95 * e, 1.2, 0, e > 0 ? 'nx' : 'px');
+    pl(21.9, CAR_W * 2, lam(0x8f918c), cx, 0, 0, 'up');
+    pl(21.9, CAR_W * 2, basic(0xe6e9ec), cx, 2.45, 0, 'down');
+    for (const e of [-1, 1]) pl(CAR_W * 2, 2.6, lam(0x9aa0a6), cx + 10.95 * e, 1.2, 0, e > 0 ? 'nx' : 'px');
   }
 }
 carShell(0, true);
 for (const cx of [-44, -22, 22, 44]) carShell(cx, false);
 for (const cx of [-33, -11, 11, 33]) for (const s of [-1, 1]) { // 칸 사이 고무 연결막 (주름)
-  bx(.1, 2.5, .04, M.rubber, cx, 1.1, 2.36 * s);
-  for (let i = -2; i <= 2; i++) rbox(.022, 2.5, .05, .01, gripMat, cx + i * .022, 1.1, 2.38 * s);
+  bx(.1, 2.5, .04, M.rubber, cx, 1.1, (CAR_OUT - .08) * s);
+  for (let i = -2; i <= 2; i++) rbox(.022, 2.5, .05, .01, gripMat, cx + i * .022, 1.1, (CAR_OUT - .06) * s);
 }
 
 // ---- 열차 앞뒤 운전실, 차체 아래 대차·바퀴 (승강장에서 열차가 떠나고 들어올 때 보임) ----
 // 열차는 5칸 (가운데가 우리 칸). +x 끝이 앞(전조등), -x 끝이 뒤(후미등)
 const TRAIN_END = 44 + 10.95;
-const cabFace = basic(0xffffff, ctex(512, 312, (g, w, h) => {
+const CAB = 2.6, CABW = CAR_OUT * 2 - .64; // 운전실 앞면 그림 높이(y -.025 ~ 2.575)와 폭
+const cabFace = basic(0xffffff, ctex(512, 512, (g, w, h) => {
   const gr = g.createLinearGradient(0, 0, w, 0);
-  gr.addColorStop(0, '#9aa1a7'); gr.addColorStop(.5, '#d9dee2'); gr.addColorStop(1, '#9aa1a7');
+  gr.addColorStop(0, '#9aa1a7'); gr.addColorStop(.5, '#e1e5e8'); gr.addColorStop(1, '#9aa1a7');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  // 앞유리 (가운데 비상문 기둥으로 나뉨)
+  // 앞유리 (가운데 비상문 기둥으로 나뉨) + 반사광
   g.fillStyle = '#10171d';
-  g.beginPath(); g.roundRect ? g.roundRect(26, 40, w - 52, 118, 22) : g.rect(26, 40, w - 52, 118); g.fill();
-  const sh = g.createLinearGradient(0, 40, 0, 158); sh.addColorStop(0, 'rgba(160,190,210,.35)'); sh.addColorStop(.5, 'rgba(255,255,255,0)');
-  g.fillStyle = sh; g.fillRect(26, 40, w - 52, 118);
-  g.fillStyle = '#8c949a'; g.fillRect(w / 2 - 44, 40, 10, 118); g.fillRect(w / 2 + 34, 40, 10, 118);
+  g.beginPath(); g.roundRect ? g.roundRect(22, 62, w - 44, 170, 30) : g.rect(22, 62, w - 44, 170); g.fill();
+  const sh = g.createLinearGradient(0, 62, 0, 232); sh.addColorStop(0, 'rgba(170,200,220,.4)'); sh.addColorStop(.55, 'rgba(255,255,255,0)');
+  g.fillStyle = sh; g.fillRect(22, 62, w - 44, 170);
+  g.fillStyle = '#8c949a'; g.fillRect(w / 2 - 56, 62, 12, 170); g.fillRect(w / 2 + 44, 62, 12, 170);
   // 행선 표시기 (주황 LED)
-  g.fillStyle = '#050505'; g.fillRect(w / 2 - 70, 12, 140, 24);
-  g.fillStyle = '#ff9a1f'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, '강남  내선', w / 2, 25, 126, 18, '900');
+  g.fillStyle = '#050505'; g.fillRect(w / 2 - 110, 16, 220, 36);
+  g.fillStyle = '#ff9a1f'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, '강남  내선', w / 2, 35, 200, 28, '900');
   // 비상문 (가운데) 윤곽
-  g.strokeStyle = '#6f777d'; g.lineWidth = 3; g.strokeRect(w / 2 - 34, 158, 68, h - 170);
+  g.strokeStyle = '#6f777d'; g.lineWidth = 4; g.strokeRect(w / 2 - 44, 232, 88, h - 250);
   // 2호선 초록 띠 (옆면 띠와 같은 높이)
-  g.fillStyle = '#00a84d'; g.fillRect(0, 176, w / 2 - 40, 16); g.fillRect(w / 2 + 40, 176, w / 2 - 40, 16);
-  g.fillStyle = '#00753a'; g.fillRect(0, 196, w / 2 - 40, 3); g.fillRect(w / 2 + 40, 196, w / 2 - 40, 3);
+  g.fillStyle = '#00a84d'; g.fillRect(0, 318, w / 2 - 50, 26); g.fillRect(w / 2 + 50, 318, w / 2 - 50, 26);
+  g.fillStyle = '#00753a'; g.fillRect(0, 348, w / 2 - 50, 4); g.fillRect(w / 2 + 50, 348, w / 2 - 50, 4);
   // 전조등·후미등 자리 (불은 3D로 따로 켬)
-  for (const x of [70, w - 70]) { g.fillStyle = '#2a2e32'; g.beginPath(); g.roundRect ? g.roundRect(x - 44, 222, 88, 30, 10) : g.rect(x - 44, 222, 88, 30); g.fill(); }
+  for (const x of [100, w - 100]) { g.fillStyle = '#2a2e32'; g.beginPath(); g.roundRect ? g.roundRect(x - 62, 396, 124, 44, 14) : g.rect(x - 62, 396, 124, 44); g.fill(); }
   // 2호선 마크
-  g.fillStyle = '#00a84d'; g.beginPath(); g.arc(w / 2, 214, 16, 0, 7); g.fill();
-  g.fillStyle = '#fff'; fit(g, '2', w / 2, 215, 20, 22, '900');
+  g.fillStyle = '#00a84d'; g.beginPath(); g.arc(w / 2, 380, 22, 0, 7); g.fill();
+  g.fillStyle = '#fff'; fit(g, '2', w / 2, 381, 28, 30, '900');
 }));
 const headMat = basic(0xfff6d8), tailMat = basic(0xff2a1a), lampOff = lam(0x3a3e42);
 for (const e of [1, -1]) {
-  const x0 = TRAIN_END * e, nose = .75;
-  rbox(nose * 2, 2.95, 4.86, .35, bodyMat, x0, 1.125, 0);              // 둥근 앞머리
-  pl(4.5, 2.74, cabFace, x0 + (nose + .002) * e, 1.13, 0, e > 0 ? 'px' : 'nx');
-  rbox(.5, .1, 4.4, .04, M.dark, x0 + nose * e, -.36, 0);               // 앞 스커트(배장기)
+  const x0 = TRAIN_END * e, nose = .75, ly = 2.575 - 418 / 512 * CAB, lz = (.5 - 100 / 512) * CABW;
+  rbox(nose * 2, 3.25, CAR_OUT * 2, .32, bodyMat, x0, 1.275, 0);       // 둥근 앞머리
+  pl(CABW, CAB, cabFace, x0 + (nose + .002) * e, 2.575 - CAB / 2, 0, e > 0 ? 'px' : 'nx');
+  rbox(.5, .1, CAR_OUT * 2 - .3, .04, M.dark, x0 + nose * e, -.36, 0); // 앞 스커트(배장기)
   bx(.5, .18, .24, M.dark, x0 + (nose + .2) * e, -.5, 0);                // 연결기
   for (const s of [-1, 1]) {                                              // 앞은 하얀 전조등, 뒤는 빨간 후미등이 켜짐
-    const x = x0 + (nose + .01) * e, z = s * 1.62;
-    bx(.04, .14, .32, e > 0 ? headMat : tailMat, x, .36, z - .09 * s);
-    bx(.04, .14, .16, lampOff, x, .36, z + .17 * s);
+    const x = x0 + (nose + .01) * e, z = s * lz;
+    bx(.04, .14, .28, e > 0 ? headMat : tailMat, x, ly, z - .1 * s);
+    bx(.04, .14, .16, lampOff, x, ly, z + .14 * s);
   }
 }
 // 차체 아래: 기기함, 대차, 바퀴 (바퀴는 열차가 움직이면 굴러감)
@@ -616,11 +689,11 @@ const underMat = lam(0x26282b), bogieMat = lam(0x1b1c1e), wheelMat = new THREE.M
 const WHEEL_R = .34, wheelGeo = new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, .1, 20);
 const wheels = [];
 for (const cx of [-44, -22, 0, 22, 44]) {
-  bx(11.6, .36, 3.2, underMat, cx, -.54, 0);                             // 가운데 기기함
-  for (const k of [-3.6, 0, 3.6]) bx(2.4, .3, 3.5, lam(0x303236), cx + k, -.53, 0);
+  bx(11.6, .36, 2.6, underMat, cx, -.54, 0);                             // 가운데 기기함
+  for (const k of [-3.6, 0, 3.6]) bx(2.4, .3, 2.9, lam(0x303236), cx + k, -.53, 0);
   for (const b of [-7.6, 7.6]) {
-    bx(3.0, .26, 2.1, bogieMat, cx + b, -.6, 0);                          // 대차 틀
-    for (const s of [-1, 1]) bx(.5, .3, .18, M.dark, cx + b, -.52, s * 1.12); // 스프링 상자
+    bx(3.0, .26, 2.0, bogieMat, cx + b, -.6, 0);                          // 대차 틀
+    for (const s of [-1, 1]) bx(.5, .3, .18, M.dark, cx + b, -.52, s * 1.0); // 스프링 상자
     for (const a of [-1.05, 1.05]) {
       cyl(.06, 1.6, M.steel, cx + b + a, -.55, 0, 'z');                   // 차축
       for (const s of [-1, 1]) {
@@ -642,13 +715,13 @@ const tunLamp = basic(0xffe2a0), exitGreen = basic(0x22dd66);
 for (const s of [-1, 1]) for (let i = 0; i < (TUN * 2) / SEG; i++) {
   const g = new THREE.Group(); S.add(g);
   g.position.x = -TUN + SEG / 2 + i * SEG;
-  pl(SEG, 6, concMat, 0, 1.5, 3.5 * s, wallFace(s), g);
-  cyl(.06, SEG, M.cable, 0, 1.12, 3.42 * s, 'x', g, 6);
-  cyl(.035, SEG, M.cable, 0, 1.26, 3.44 * s, 'x', g, 6);
-  cyl(.03, SEG, lam(0x4a3a20), 0, 1.36, 3.45 * s, 'x', g, 6);
-  bx(.06, .4, .12, M.gray, 0, 1.2, 3.42 * s, g);
-  if (i % 3 === 0) bx(.55, .07, .07, tunLamp, 1, 1.6, 3.44 * s, g);
-  if (i % 7 === 3) bx(.3, .14, .03, exitGreen, -1, 2.1, 3.47 * s, g);
+  pl(SEG, 6, concMat, 0, 1.5, (3.5 - GAP) * s, wallFace(s), g);
+  cyl(.06, SEG, M.cable, 0, 1.12, (3.42 - GAP) * s, 'x', g, 6);
+  cyl(.035, SEG, M.cable, 0, 1.26, (3.44 - GAP) * s, 'x', g, 6);
+  cyl(.03, SEG, lam(0x4a3a20), 0, 1.36, (3.45 - GAP) * s, 'x', g, 6);
+  bx(.06, .4, .12, M.gray, 0, 1.2, (3.42 - GAP) * s, g);
+  if (i % 3 === 0) bx(.55, .07, .07, tunLamp, 1, 1.6, (3.44 - GAP) * s, g);
+  if (i % 7 === 3) bx(.3, .14, .03, exitGreen, -1, 2.1, (3.47 - GAP) * s, g);
   tunnel.push(g);
 }
 
@@ -686,7 +759,7 @@ const stCeil = new THREE.MeshLambertMaterial({ color: 0x9a9ea3, emissive: 0x2e31
 const stBulk = new THREE.MeshLambertMaterial({ color: 0x6d7378, emissive: 0x24272a, side: THREE.DoubleSide }); // 스크린도어 위 벽 (양쪽에서 보임)
 const psdLeaves = [];
 const PILLAR_X = [-30, -18, -6, 6, 18, 30];
-const psdDoors = [-35.4, -30.6, -13.4, -8.6, 8.6, 13.4, 30.6, 35.4]; // 열차 각 칸 문 위치에 맞춤
+const psdDoors = [-44, -22, 0, 22, 44].flatMap(cx => DOORS_X.map(d => cx + d)).filter(x => Math.abs(x) < SL - 1.2); // 열차 각 칸 문 위치에 맞춤
 
 // ---- 승강장 시설: 계단·에스컬레이터, 엘리베이터, 매달린 표지판, 자판기 등 ----
 // 걷기 막힘 영역 (|z| 기준): [x0, x1, z0, z1, 이름]
@@ -940,13 +1013,13 @@ for (const s of [-1, 1]) {
     for (const o of [-1, 1]) {
       const g = leaf(ST, .74, 2.08, 0, f, false);
       g.position.set(d + o * .37, 0, 2.58 * s);
-      if (Math.abs(d) === 8.6) psdLeaves.push({ g, x0: d, o, w: .74 }); // 우리 칸 문만 열림 (옆 칸은 겉모습만 있음)
+      if (Math.abs(d) < 11) psdLeaves.push({ g, x0: d, o, w: .74 }); // 우리 칸 문만 열림 (옆 칸은 겉모습만 있음)
       const q = new THREE.Mesh(new THREE.PlaneGeometry(.32, .9), queueMat); // 바닥 줄서기 화살표
       q.position.set(d + o * 1.0, .005, 3.75 * s); q.rotation.set(-Math.PI / 2, 0, s < 0 ? Math.PI : 0); ST.add(q);
     }
-    const carNo = Math.round(3 - (d - Math.sign(d) * 8.6) / 22);
-    const doorNo = d - Math.round(d / 22) * 22 > 0 ? 1 : 4;
-    const n = new THREE.Mesh(new THREE.PlaneGeometry(.4, .2), floorLabel(carNo + '-' + doorNo));
+    const carNo = 3 - Math.round(d / 22);
+    const dn = doorNo(d - Math.round(d / 22) * 22);
+    const n = new THREE.Mesh(new THREE.PlaneGeometry(.4, .2), floorLabel(carNo + '-' + dn));
     n.position.set(d, .006, 3.25 * s); n.rotation.set(-Math.PI / 2, 0, s < 0 ? Math.PI : 0); ST.add(n);
   }
   // 기둥 (역 이름표 붙음)
@@ -1001,6 +1074,15 @@ for (const z of [-.72, .72]) {
 }
 for (let x = -SL + .3; x < SL; x += .6) bx(.22, .1, 2.3, sleeperMat, x, -1.05, 0, ST);
 pl(SL * 2, 5.1, lam(0x2a2c2f), 0, 3.7, 0, 'down', ST);
+// 승강장은 예전 넓은 객차(폭 4.9m)에 맞춰 만들었으니, 한쪽에만 있는 것들을 선로 쪽으로 GAP만큼 당겨 지금 객차(폭 3.2m)에 붙임
+ST.updateMatrixWorld(true);
+for (const o of ST.children) {
+  const b = new THREE.Box3().setFromObject(o);
+  if (b.isEmpty() || b.min.z * b.max.z <= 0) continue; // 선로처럼 양쪽에 걸친 것은 그대로
+  o.position.z -= Math.sign(b.min.z + b.max.z) * GAP;
+}
+for (const s of [-1, 1]) for (const o of OBST[s]) { o[2] -= GAP; o[3] -= GAP; }
+LOCKER.z -= GAP;
 
 function drawSign(g, w, h, name, nextLeft) { // 역 이름표 (서울 지하철 스타일)
   const i = ORDER.indexOf(name), info = STN[name];
@@ -1124,27 +1206,35 @@ drawLED(0);
 placeOutside(0);
 
 // ---- 말풍선/이름표 (캔버스 글자 스프라이트) ----
+// w = 캔버스 폭(px, 높이 64 기준). sp.size(h): 세로 크기를 h(m)로. 글자는 2배 해상도로 또렷하게 그림
 function label(w = 256) {
+  const R2 = 2, W = w * R2, H = 64 * R2;
   const cv = document.createElement('canvas');
-  cv.width = w; cv.height = 64;
+  cv.width = W; cv.height = H;
   const tex = new THREE.CanvasTexture(cv);
+  tex.anisotropy = 4;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
-  sp.scale.set(w / 160, .4, 1);
+  sp.size = h => { sp.h = h; sp.scale.set(h * w / 64, h, 1); return sp; };
+  sp.size(.4);
   sp.renderOrder = 9;
   sp.set = (txt, bg = '#fff', fg = '#111') => {
     if (sp.txt === txt + bg) return;
-    sp.txt = txt + bg;
+    sp.txt = txt + bg; sp.text = txt;
     const g = cv.getContext('2d');
-    g.clearRect(0, 0, w, 64);
+    g.clearRect(0, 0, W, H);
     if (txt) {
-      g.font = 'bold 28px sans-serif';
-      const tw = Math.min(w - 8, g.measureText(txt).width + 28);
+      let px = 46;
+      g.font = `700 ${px}px ${FONT}`;
+      const room = W - 60, mw = g.measureText(txt).width;
+      if (mw > room) { px = Math.max(24, px * room / mw); g.font = `700 ${px}px ${FONT}`; } // 긴 글은 글자를 줄임
+      const tw = Math.min(W - 8, g.measureText(txt).width + 44), ph = px + 30, y0 = (H - ph) / 2;
       g.fillStyle = bg;
       g.beginPath();
-      g.roundRect ? g.roundRect((w - tw) / 2, 6, tw, 52, 24) : g.rect((w - tw) / 2, 6, tw, 52);
+      g.roundRect ? g.roundRect((W - tw) / 2, y0, tw, ph, ph / 2) : g.rect((W - tw) / 2, y0, tw, ph);
       g.fill();
+      g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.18)'; g.stroke(); // 얇은 테두리
       g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(txt, w / 2, 33);
+      g.fillText(txt, W / 2, H / 2 + 2);
     }
     tex.needsUpdate = true;
   };
@@ -1195,21 +1285,21 @@ function updateCamera(player, speed, T) {
 }
 
 // ---- 인트로: 승강장 걷기 ----
-// p = { x, z } 승강장 위 위치. 벽·스크린도어·기둥에 막히고, 열린 문(x = ±8.6) 앞에서만 열차 쪽으로 들어갈 수 있음.
-// 문을 지나 열차 안(|z| < 2.2)에 들어오면 그 문의 x를, 아니면 null을 돌려줌
-const OPEN_DOORS = [-8.6, 8.6]; // 인트로에서 탈 수 있는 문 x
+// p = { x, z } 승강장 위 위치. 벽·스크린도어·기둥에 막히고, 열린 문(DOORS_X) 앞에서만 열차 쪽으로 들어갈 수 있음.
+// 문을 지나 열차 안(|z| < CAR_W - .15)에 들어오면 그 문의 x를, 아니면 null을 돌려줌
+const OPEN_DOORS = DOORS_X; // 인트로에서 탈 수 있는 문 x (우리 칸 문 4개)
 // open = false면 스크린도어가 닫혀 있어서 열차 쪽으로 못 감
 function walkStation(p, dx, dz, open = true) {
   const side = Math.sign(p.z) || -1;
   const near = OPEN_DOORS.reduce((a, b) => Math.abs(b - p.x) < Math.abs(a - p.x) ? b : a);
   let x = p.x + dx, z = Math.abs(p.z + dz);
-  if (Math.abs(p.z) < 3.05) x = Math.max(near - .45, Math.min(near + .45, x)); // 문틀 사이
+  if (Math.abs(p.z) < 3.05 - GAP) x = Math.max(near - .45, Math.min(near + .45, x)); // 문틀 사이
   x = Math.max(-38.5, Math.min(38.5, x));
   const door = open ? OPEN_DOORS.find(d => Math.abs(x - d) <= .45) : undefined;
-  z = Math.min(7.6, Math.max(door === undefined ? 3.05 : 0, z)) * side;
+  z = Math.min(7.6 - GAP, Math.max(door === undefined ? 3.05 - GAP : 0, z)) * side;
   for (const px of PILLAR_X) { // 기둥 둘레로 비켜 가기
-    const ox = x - px, oz = z - 5.6 * side, d = Math.hypot(ox, oz);
-    if (d < .7) { x = px + ox / d * .7; z = 5.6 * side + oz / d * .7; }
+    const pz = (5.6 - GAP) * side, ox = x - px, oz = z - pz, d = Math.hypot(ox, oz);
+    if (d < .7) { x = px + ox / d * .7; z = pz + oz / d * .7; }
   }
   // 계단·에스컬레이터·엘리베이터: 안으로 못 들어감 (밖으로 나갈 수 없음). 막히면 p.blocked에 이름
   p.blocked = null;
@@ -1221,14 +1311,14 @@ function walkStation(p, dx, dz, open = true) {
     p.blocked = tag;
   }
   p.x = x; p.z = z;
-  return door !== undefined && Math.abs(z) < 2.2 ? door : null;
+  return door !== undefined && Math.abs(z) < CAR_W - .15 ? door : null;
 }
-// 열차 안 걷기: 통로(|z|<=1.15)는 자유롭게, 문 앞에서만 문 쪽으로 더 다가갈 수 있음. 칸 밖으로는 못 나감
+// 열차 안 걷기: 통로(|z|<=AISLE)는 자유롭게, 문 앞에서만 문 쪽으로 더 다가갈 수 있음. 칸 밖으로는 못 나감
 function walkCar(p, dx, dz) {
-  const inDoor = x => Math.abs(Math.abs(x) - 8.6) < .6; // 문 앞 공간
-  let x = Math.max(-10, Math.min(10, p.x + dx));
-  if (Math.abs(p.z) > 1.15 && !inDoor(x)) x = p.x; // 문 앞 구석에서는 좌석 쪽으로 못 감
-  const lim = inDoor(x) ? 1.95 : 1.15;
+  const inDoor = x => Math.abs(x - nearDoor(x)) < .55; // 문 앞 공간
+  let x = Math.max(-10.3, Math.min(10.3, p.x + dx));
+  if (Math.abs(p.z) > AISLE && !inDoor(x)) x = p.x; // 문 앞 구석에서는 좌석 쪽으로 못 감
+  const lim = inDoor(x) ? CAR_W - .1 : AISLE;
   p.x = x; p.z = Math.max(-lim, Math.min(lim, p.z + dz));
 }
 function updateWalkCamera(p, yaw, T, moving) { // 걸을 때 고개가 살짝 흔들림
@@ -1238,7 +1328,7 @@ function updateWalkCamera(p, yaw, T, moving) { // 걸을 때 고개가 살짝 �
 }
 // 시작 화면: 승강장에서 열차를 비스듬히 보며 천천히 옆으로 움직이는 카메라
 function updateTitleCamera(T) {
-  C.position.set(-12 + Math.sin(T * .06) * 3, 1.55, -5.0); // 기둥(-18, -6)과 엘리베이터 사이
+  C.position.set(-12 + Math.sin(T * .06) * 3, 1.55, -5.0 + GAP); // 기둥(-18, -6)과 엘리베이터 사이
   C.rotation.set(0, Math.PI - .62 + Math.sin(T * .09) * .05, 0); // 열차가 오른쪽으로 멀어지게
 }
 
