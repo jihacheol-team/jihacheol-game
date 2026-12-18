@@ -116,3 +116,6 @@ body:has(#lock:not(.hide)) :is(#hud,#pad,#cross,#msg){display:none}
 .card button.ghost{background:#e9ecef;color:#333}
 .lk.sel .door>*{opacity:0;transition:opacity .15s .2s}
 .lk.sel .door{background:linear-gradient(90deg,#8d969d,#b8c0c6)}
+/* 게임 중 단계 바꾸기 버튼 */
+#lvbtn{pointer-events:auto;background:#ffffff22;border:1px solid #ffffff44;color:#fff;border-radius:14px;padding:4px 12px;font:700 13px "Noto Sans KR",sans-serif;cursor:pointer}
+#lvbtn:hover{background:#ffd400;color:#111}
