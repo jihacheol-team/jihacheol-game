@@ -9,7 +9,7 @@ let player, st, phase, pt, score, gauge, over;
 
 function reset() {
   resetPassengers();
-  player = { x: -2, yaw: 0, seat: null, tx: 0 };
+  player = { x: -2, z: 0, yaw: 0, seat: null, tx: 0 };
   st = 0; phase = 'move'; pt = 0; score = 0; gauge = 0; over = false;
   updateStationText();
 }
@@ -54,16 +54,17 @@ function banner(big, small, ms = 3200) {
 function act() {
   if (intro) { introBoard(); return; }
   if (player.seat) {
-    const s = player.seat; s.occ = null; player.seat = null; player.yaw = s.z > 0 ? 0 : Math.PI;
+    const s = player.seat; s.occ = null; player.seat = null; player.z = Math.sign(s.z) * .9; player.yaw = s.z > 0 ? 0 : Math.PI;
     if (granny && granny.state === 'stand' && Math.abs(granny.g.position.x - s.x) < 3) {
       granny.target = s; s.occ = 'res'; score += 300; msg('할머니께 양보! +300');
     }
     return;
   }
   let best = null, bd = 1.1;
-  for (const s of seats) { const d = Math.abs(s.x - player.x); if (!s.occ && d < bd) { bd = d; best = s; } }
+  // 가까운 빈자리: 앞뒤 거리 + 통로 반대편이면 조금 멀게 침
+  for (const s of seats) { const d = Math.abs(s.x - player.x) + (Math.sign(s.z) === Math.sign(player.z) ? 0 : Math.abs(player.z) * .5); if (!s.occ && d < bd) { bd = d; best = s; } }
   if (!best) { msg('가까운 빈자리가 없어요'); return; }
-  best.occ = 'player'; player.seat = best; player.x = best.x; player.yaw = best.z > 0 ? Math.PI : 0;
+  best.occ = 'player'; player.seat = best; player.x = best.x; player.yaw = best.z > 0 ? 0 : Math.PI; // 앉으면 통로 건너편을 봄
   msg('앉았다! 🪑');
 }
 
@@ -129,7 +130,7 @@ function updateIntro(dt) {
     doorOpen = Math.max(0, 1 - it.close * 1.6);
     if (it.close > 1.1) {
       intro = null;
-      player.x = Math.max(-9.5, Math.min(9.5, it.x)); player.seat = null;
+      player.x = Math.max(-9.5, Math.min(9.5, it.x)); player.z = 0; player.seat = null;
       phase = 'move'; pt = 0;
       updateStationText();
       banner('출발!', '내릴 사람을 찾아서 강남까지 앉아서 가 보세요', 2600);
@@ -184,9 +185,15 @@ function loop(now) {
 
   // 플레이어
   if (!player.seat) {
-    const mv = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + player.tx;
-    player.x = Math.max(-9.5, Math.min(9.5, player.x + mv * 2.8 * dt));
-  }
+    // W/S 앞뒤, A/D 옆으로 (보는 방향 기준)
+    const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+    const r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + player.tx;
+    player.walking = !!(f || r);
+    if (player.walking) {
+      const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), sp = 2.8 * dt;
+      walkCar(player, (-sy * f + cy * r) * sp, (-cy * f - sy * r) * sp);
+    }
+  } else player.walking = false;
   player.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2 * dt;
   updateCamera(player, speed, T);
 
