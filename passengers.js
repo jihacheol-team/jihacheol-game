@@ -133,7 +133,12 @@ function prepareBase(gltf) {
     const U = BASE.bonePos['upperarm_' + s], L = BASE.bonePos['lowerarm_' + s], H = BASE.bonePos['hand_' + s];
     arms[s] = { U, L, H, rU: armR(U, L, ['upperarm_' + s]), rL: armR(L, H, ['lowerarm_' + s]) };
   }
-  BASE.jacket = { torso, arms };
+  const legs = {};   // 바지: 다리 뼈 위치와 굵기
+  for (const s of ['l', 'r']) {
+    const T = BASE.bonePos['thigh_' + s], K = BASE.bonePos['calf_' + s], F = BASE.bonePos['foot_' + s];
+    legs[s] = { T, K, F, rT: armR(T, K, ['thigh_' + s]), rK: armR(K, F, ['calf_' + s]) };
+  }
+  BASE.jacket = { torso, arms, legs };
 
   // 앉은 자세에서 골반/머리 위치를 재서 좌석에 앉힐 때 쓴다
   const m = THREE.SkeletonUtils.clone(BASE.scene), mx = new THREE.AnimationMixer(m);
@@ -249,7 +254,7 @@ function lookFor(type) {
   const t = TYPES[type];
   const female = type === 'ajumma' || type === 'granny' || type === 'pregnant' || (type !== 'grandpa' && Math.random() < .45);
   const L = { female, jacket: pick((female ? JACKETS_F : JACKETS)[type] || [t.c]), skin: pick(SKINS), hair: pick(female ? HAIRS_F : HAIRS), pants: pick(PANTS), shirt: pick([0xf4f4f4, 0xe9e9e6, 0xcfe0f0, 0xf0e2d0]),
-    shoes: pick([0x1a1a1a, 0x3a2a20, 0xdddddd]), scale: .9 + Math.random() * .12, sx: 1, sz: 1, hairStyle: 'short', hairLine: .5 + Math.random() * .22, pack: null };
+    shoes: pick([0x1a1a1a, 0x3a2a20, 0xdddddd]), scale: .9 + Math.random() * .12, sx: 1, sz: 1, hairStyle: 'short', hairLine: .5 + Math.random() * .22, pack: null, pantsFat: .02 + Math.random() * .035 };
   if (female) { L.scale = .86 + Math.random() * .08; L.sx = .88; L.sz = .93; L.hairStyle = pick(['long', 'long', 'bob', 'pony']); L.hairLine = .42 + Math.random() * .12; } // 어깨·몸통을 좁게
   if (type === 'sleeper') L.earbuds = true;
   if (type === 'college') { L.pants = pick([0x2c4a7a, 0x24262c, 0x7a6a50]); L.pack = pick([0x222222, 0x3a5fa8, 0x6a6a6a, 0x2f6f4f]); L.packBig = true; L.shirt = pick([0xffffff, 0xcfe0f0, 0xd9d9d9]); }
@@ -308,6 +313,18 @@ function addJacket(model, look) {
 }
 
 const HEAD_SCALE = 1.22;   // 머리 크기 배율 (표정이 잘 보이도록)
+// 헐렁한 바지: 다리 위에 한 겹 더 입힌다 (몸에 딱 붙어 보이지 않게). 무릎은 공으로 이어 앉을 때 틈이 안 보이게 한다
+function addPants(model, look) {
+  const mat = lambert(look.pants), L = BASE.jacket.legs, f = look.pantsFat;
+  for (const k of ['l', 'r']) {
+    const l = L[k], rT = l.rT + f, rK = l.rK + f * .9, rA = l.rK * .8 + f * .6 + .015;   // 허벅지 → 무릎 → 발목(살짝 넓게)
+    ball(model, 'thigh_' + k, l.T, rT, rT * 1.05, rT, mat);
+    limb(model, 'thigh_' + k, l.T, l.K, rT, rK, mat);
+    ball(model, 'calf_' + k, l.K, rK, rK, rK, mat);
+    limb(model, 'calf_' + k, l.K, l.F.clone().lerp(l.K, .12), rK, rA, mat);
+  }
+}
+
 function addHead(model, look) {
   const H = BASE.head, hairMat = lambert(look.hair);
   const f = new THREE.Mesh(new THREE.SphereGeometry(.5, 40, 24, Math.PI / 2 - .95, 1.9, Math.PI * .24, Math.PI * .5), faceMat('neutral', look.female));
@@ -365,6 +382,7 @@ function buildFigure(look) {
     o.geometry = g; o.material = BASE.mat; o.frustumCulled = false;
   });
   addJacket(model, look);
+  addPants(model, look);
   const face = addHead(model, look);
   if (look.pack) addPack(model, look);
   if (look.belly) { // 임산부: 재킷 앞으로 둥근 배
