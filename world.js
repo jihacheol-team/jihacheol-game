@@ -171,7 +171,7 @@ function tube(pts, r, m, closed = false, p = S, seg = 64) { // 구부러진 파�
 }
 const wallFace = s => s > 0 ? 'nz' : 'pz'; // 양쪽 벽이 통로(가운데)를 바라보는 방향
 
-// ---- 역 정보 (신림 → 강남, 2호선 내선순환) ----
+// ---- 역 정보 (신림 → 강남, 2호선 외선순환) ----
 const STN = {
   신대방: { en: 'Sindaebang', no: 231 },
   신림: { en: 'Sillim', no: 230, wall: 0xdccdb4, tr: ['신림선', '#6789ca'] },
@@ -182,7 +182,7 @@ const STN = {
   방배: { en: 'Bangbae', no: 225, wall: 0xd2dccc },
   서초: { en: 'Seocho', no: 224, wall: 0xd2d2d2 },
   교대: { en: "Seoul Nat'l Univ. of Education", no: 223, wall: 0xe2d2c0, tr: ['3호선', '#ef7c1c'] },
-  강남: { en: 'Gangnam', no: 222, wall: 0xdedfe2 },
+  강남: { en: 'Gangnam', no: 222, wall: 0xdedfe2, tr: ['신분당선', '#d4003b'] },
   역삼: { en: 'Yeoksam', no: 221 },
 };
 const ORDER = Object.keys(STN);
@@ -568,7 +568,7 @@ const doorLampMat = basic(0xff3b30);
 const sideLED = basic(0xffffff, ctex(256, 64, (g, w, h) => { // 옆면 행선 표시기
   g.fillStyle = '#060606'; g.fillRect(0, 0, w, h);
   g.fillStyle = '#ff8a1c'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  fit(g, '강남  내선순환', w / 2, h / 2 + 2, w - 16, 34);
+  fit(g, '강남  외선순환', w / 2, h / 2 + 2, w - 16, 34);
   g.fillStyle = 'rgba(0,0,0,.5)'; for (let x = 0; x < w; x += 4) g.fillRect(x, 0, 1, h); for (let y = 0; y < h; y += 4) g.fillRect(0, y, w, 1);
 }));
 const plateMat = txt => basic(0xffffff, ctex(128, 64, (g, w, h) => {
@@ -660,7 +660,7 @@ const cabFace = basic(0xffffff, ctex(512, 512, (g, w, h) => {
   g.fillStyle = '#8c949a'; g.fillRect(w / 2 - 56, 62, 12, 170); g.fillRect(w / 2 + 44, 62, 12, 170);
   // 행선 표시기 (주황 LED)
   g.fillStyle = '#050505'; g.fillRect(w / 2 - 110, 16, 220, 36);
-  g.fillStyle = '#ff9a1f'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, '강남  내선', w / 2, 35, 200, 28, '900');
+  g.fillStyle = '#ff9a1f'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, '강남  외선', w / 2, 35, 200, 28, '900');
   // 비상문 (가운데) 윤곽
   g.strokeStyle = '#6f777d'; g.lineWidth = 4; g.strokeRect(w / 2 - 44, 232, 88, h - 250);
   // 2호선 초록 띠 (옆면 띠와 같은 높이)
@@ -746,7 +746,7 @@ const exitMat = basic(0xffffff, ctex(512, 110, (g, w, h) => {
 const psdHead = basic(0xffffff, ctex(512, 64, (g, w, h) => {
   g.fillStyle = '#1b1d20'; g.fillRect(0, 0, w, h);
   g.fillStyle = '#7fe3a6'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  fit(g, '내선순환 · 강남 방면    안전문', w / 2, h / 2, w - 30, 30, '600');
+  fit(g, '외선순환 · 강남 방면    안전문', w / 2, h / 2, w - 30, 30, '600');
 }));
 const poemMat = basic(0xffffff, ctex(256, 300, (g, w, h) => {
   g.fillStyle = 'rgba(255,255,255,.92)'; g.fillRect(0, 0, w, h);
@@ -1192,7 +1192,7 @@ function drawMap(g, w, h, idx, stopped, flip) { // idx: 지금 서 있는 역 / 
   g.fillStyle = '#f6f6f3'; g.fillRect(0, 0, w, h);
   g.fillStyle = LINE2; g.fillRect(0, 0, w, 50);
   g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle';
-  fit(g, '2호선  내선순환 · 강남 방면', 20, 26, w - 40, 30);
+  fit(g, '2호선  외선순환 · 강남 방면', 20, 26, w - 40, 30);
   const n = ORDER.length, x0 = 70, x1 = w - 70, y = 160;
   const X = i => flip ? x1 - (x1 - x0) * i / (n - 1) : x0 + (x1 - x0) * i / (n - 1);
   for (let i = 0; i < n - 1; i++) {
@@ -1318,7 +1318,7 @@ function updateWorld(dt, speed, doorOpen) {
       setMap(ORDER.indexOf(cur), true);
     } else if (nxt) {
       if (phase === 'brake' || pt > TIMING.move * .6) setLED(`이번 역은 ${nxt}역입니다.  This stop is ${en(nxt)}.${tr(nxt)}`);
-      else setLED(`이 열차는 강남 방면 내선순환 열차입니다.  다음 역은 ${nxt}역입니다.  The next stop is ${en(nxt)}.`);
+      else setLED(`이 열차는 강남 방면 외선순환 열차입니다.  다음 역은 ${nxt}역입니다.  The next stop is ${en(nxt)}.`);
       setMap(ORDER.indexOf(nxt), false);
     }
     const closing = phase === 'stop' && pt > TIMING.stop - 1.2;
