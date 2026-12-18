@@ -3,24 +3,24 @@
 
 const $ = i => document.getElementById(i);
 const STATIONS = ['신림', '봉천', '서울대입구', '낙성대', '사당', '방배', '서초', '교대', '강남'];
-const TIMING = { move: 9, brake: 2, stop: 4.5 }; // 초 단위, 밸런스 조절용
+const TIMING = { move: 20, brake: 2, stop: 4.5 }; // 초 단위, 밸런스 조절용
 
 // ---- 단계 (물품보관함 한 칸 = 한 단계). 위로 갈수록 어려움 ----
 // goal: 강남 도착 때 필요한 점수, sitMax: 한 번에 앉아 있을 수 있는 초 (0 = 제한 없음, 넘으면 눈치 게이지가 참)
 // glare: 노약자가 내 앞에서 노려볼 때 초당 오르는 눈치, 나머지는 passengers.js DIFF 값 (needy, needyMax, crowd, ajumma, fish, fakeTell)
-const LEVELS = [ // 자리가 54개로 늘어서 사람도 훨씬 많이 타고, 목표 점수도 크게 올림 (끝까지 앉아 있어도 최대 약 1200점)
-  { n: '첫 출근',       d: '몸풀기. 빈자리를 찾아 앉아 보세요',  goal: 280, sitMax: 0,  glare: 0,  needy: 0,   needyMax: 0, crowd: 1, ajumma: 1,   fish: .8 },
-  { n: '평범한 화요일', d: '가끔 노약자 승객이 타요',            goal: 360, sitMax: 0,  glare: 12, needy: .35, needyMax: 2, crowd: 1, ajumma: 1.1, fish: 1 },
-  { n: '경로당 가는 길', d: '할머니·할아버지가 자주 타요',       goal: 420, sitMax: 0,  glare: 15, needy: .6,  needyMax: 3, crowd: 2, ajumma: 1.15, fish: 1.1 },
-  { n: '월요병',        d: '한 번에 40초 넘게 앉으면 눈치가 보여요', goal: 430, sitMax: 40, glare: 15, needy: .5, needyMax: 3, crowd: 2, ajumma: 1.2, fish: 1.2 },
-  { n: '비 오는 날',    d: '사람이 훨씬 많이 타요',             goal: 460, sitMax: 35, glare: 17, needy: .6,  needyMax: 3, crowd: 4, ajumma: 1.25, fish: 1.2 },
-  { n: '환승 지옥',     d: '아줌마가 빨라지고 낚시가 늘어요',   goal: 480, sitMax: 30, glare: 18, needy: .6,  needyMax: 4, crowd: 4, ajumma: 1.45, fish: 1.5 },
-  { n: '경로우대의 날', d: '노약자가 한꺼번에 타요',             goal: 480, sitMax: 30, glare: 21, needy: .9,  needyMax: 5, crowd: 3, ajumma: 1.35, fish: 1.4 },
-  { n: '아줌마 군단',   d: '보라색 아줌마가 엄청 빨라요',        goal: 500, sitMax: 25, glare: 21, needy: .7,  needyMax: 4, crowd: 4, ajumma: 1.8, fish: 1.4 },
-  { n: '장날',          d: '노약자 최대 6명, 사람도 꽉 차요',    goal: 520, sitMax: 25, glare: 23, needy: .9,  needyMax: 6, crowd: 6, ajumma: 1.55, fish: 1.5 },
-  { n: '낚시터',        d: '가짜 단서에 …? 표시가 거의 없어요',  goal: 520, sitMax: 22, glare: 24, needy: .8, needyMax: 5, crowd: 5, ajumma: 1.55, fish: 2.1, fakeTell: .12 },
-  { n: '지옥철',        d: '20초만 앉아도 눈치가 보여요',        goal: 560, sitMax: 20, glare: 27, needy: .9,  needyMax: 6, crowd: 7, ajumma: 1.75, fish: 1.9, fakeTell: .15 },
-  { n: '전설의 출근러', d: '모든 게 최악. 15초 제한',            goal: 600, sitMax: 15, glare: 30, needy: 1,   needyMax: 7, crowd: 8, ajumma: 1.95, fish: 2.2, fakeTell: .08 },
+const LEVELS = [ // 자리가 54개로 늘어서 사람도 훨씬 많이 타고, 목표 점수도 크게 올림 (끝까지 앉아 있어도 최대 약 2100점. 역 사이 20초라 안내 방송이 끝까지 나옴)
+  { n: '첫 출근',       d: '몸풀기. 빈자리를 찾아 앉아 보세요',  goal: 480, sitMax: 0,  glare: 0,  needy: 0,   needyMax: 0, crowd: 1, ajumma: 1,   fish: .8 },
+  { n: '평범한 화요일', d: '가끔 노약자 승객이 타요',            goal: 620, sitMax: 0,  glare: 12, needy: .35, needyMax: 2, crowd: 1, ajumma: 1.1, fish: 1 },
+  { n: '경로당 가는 길', d: '할머니·할아버지가 자주 타요',       goal: 720, sitMax: 0,  glare: 15, needy: .6,  needyMax: 3, crowd: 2, ajumma: 1.15, fish: 1.1 },
+  { n: '월요병',        d: '한 번에 40초 넘게 앉으면 눈치가 보여요', goal: 740, sitMax: 40, glare: 15, needy: .5, needyMax: 3, crowd: 2, ajumma: 1.2, fish: 1.2 },
+  { n: '비 오는 날',    d: '사람이 훨씬 많이 타요',             goal: 790, sitMax: 35, glare: 17, needy: .6,  needyMax: 3, crowd: 4, ajumma: 1.25, fish: 1.2 },
+  { n: '환승 지옥',     d: '아줌마가 빨라지고 낚시가 늘어요',   goal: 820, sitMax: 30, glare: 18, needy: .6,  needyMax: 4, crowd: 4, ajumma: 1.45, fish: 1.5 },
+  { n: '경로우대의 날', d: '노약자가 한꺼번에 타요',             goal: 820, sitMax: 30, glare: 21, needy: .9,  needyMax: 5, crowd: 3, ajumma: 1.35, fish: 1.4 },
+  { n: '아줌마 군단',   d: '보라색 아줌마가 엄청 빨라요',        goal: 850, sitMax: 25, glare: 21, needy: .7,  needyMax: 4, crowd: 4, ajumma: 1.8, fish: 1.4 },
+  { n: '장날',          d: '노약자 최대 6명, 사람도 꽉 차요',    goal: 890, sitMax: 25, glare: 23, needy: .9,  needyMax: 6, crowd: 6, ajumma: 1.55, fish: 1.5 },
+  { n: '낚시터',        d: '가짜 단서에 …? 표시가 거의 없어요',  goal: 890, sitMax: 22, glare: 24, needy: .8, needyMax: 5, crowd: 5, ajumma: 1.55, fish: 2.1, fakeTell: .12 },
+  { n: '지옥철',        d: '20초만 앉아도 눈치가 보여요',        goal: 960, sitMax: 20, glare: 27, needy: .9,  needyMax: 6, crowd: 7, ajumma: 1.75, fish: 1.9, fakeTell: .15 },
+  { n: '전설의 출근러', d: '모든 게 최악. 15초 제한',            goal: 1030, sitMax: 15, glare: 30, needy: 1,   needyMax: 7, crowd: 8, ajumma: 1.95, fish: 2.2, fakeTell: .08 },
 ];
 const SAVE = 'subwayLevels'; // localStorage: { open: 열린 마지막 단계 번호, clear: [클리어한 단계들], best: {단계: 점수} }
 function loadSave() {
