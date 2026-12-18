@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>지하철 자리 눈치게임</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,18 +15,20 @@
 <div id="msg"></div><div id="cross"></div>
 <div id="pad"><div><button id="bl">◀</button> <button id="br">▶</button></div><button id="sit">앉기 (E)</button></div>
 
-<div class="ov" id="start"><div class="card">
-<h1>지하철 자리 눈치게임</h1>
-<p>출근길 2호선, 신림에서 강남까지. 내릴 사람을 맞혀서 자리를 차지하세요.</p>
-<ul>
-<li><b>A / D</b> 또는 ◀ ▶ : 통로 이동</li>
-<li><b>마우스 드래그 / ← →</b> : 둘러보기</li>
-<li><b>E / Space</b> : 빈자리 앉기, 일어나기</li>
-<li>내리기 한 정거장 전엔 <b>단서</b>가 떠요. 학생은 낚시도 해요.</li>
-<li>한 사람을 오래 쳐다보면 째려보기 → 한숨 → "저기요…" → 폭발!</li>
-<li>보라색 아줌마가 빈자리를 노려요. 할머니 앞에 앉아 있으면 시선이 쏠려요.</li>
-</ul>
-<button id="go">출발</button></div></div>
+<div class="ov title" id="start"><div class="tbox">
+<div class="route"><span class="l2">2</span>2호선 내선순환 <i>신림</i><b>→</b><i>강남</i></div>
+<h1 class="logo">지하철<br><em>자리</em> 눈치게임</h1>
+<p class="tag">출근길 2호선, 오늘은 앉아서 갈 수 있을까?</p>
+<div class="how">
+<div><span>🚶</span><b>탑승</b>승강장을 걷다가 열린 문으로 타기<small>W A S D · 드래그로 둘러보기</small></div>
+<div><span>🔍</span><b>눈치</b>단서를 보고 내릴 사람 찾기<small>학생은 낚시도 해요</small></div>
+<div><span>🪑</span><b>앉기</b>빈자리 앞에서 E / Space<small>보라색 아줌마보다 빨리!</small></div>
+<div><span>😠</span><b>조심</b>오래 쳐다보면 화내요<small>째릿 → 한숨 → "저기요…" → 💥</small></div>
+</div>
+<button id="go">탑승하기 <span>▶</span></button>
+<p class="sub">Enter 키로도 시작 · 할머니께 자리를 양보하면 보너스</p>
+</div></div>
+<div id="banner"><div id="bbig"></div><div id="bsmall"></div></div>
 <div class="ov hide" id="end"><div class="card"><h1 id="et"></h1><p id="ed"></p><button id="again">다시 하기</button></div></div>
 
 <!-- 순서 중요: world → passengers → game -->
