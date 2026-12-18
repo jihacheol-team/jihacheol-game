@@ -6,6 +6,9 @@
 
 const R = new THREE.WebGLRenderer({ antialias: true });
 R.setPixelRatio(Math.min(devicePixelRatio, 2));
+// 실제 카메라처럼: 아주 밝은 곳(흰 벽·조명)이 하얗게 날아가지 않고 부드럽게 눌리며, 명암 대비가 살아남
+R.toneMapping = THREE.ACESFilmicToneMapping;
+R.toneMappingExposure = .86; // r128의 ACES는 노출을 0.6으로 나눠 씀
 document.body.prepend(R.domElement);
 
 const S = new THREE.Scene();
@@ -14,13 +17,13 @@ S.fog = new THREE.Fog(0x050608, 30, 90);
 
 const C = new THREE.PerspectiveCamera(70, 1, 0.05, 140);
 C.rotation.order = 'YXZ'; // 좌우(y) 먼저 돌고 위아래(x) — 고개를 들어도 화면이 안 기움
-S.add(new THREE.HemisphereLight(0xf4f7ff, 0x5c5852, 0.8));
-const sun = new THREE.DirectionalLight(0xffffff, 0.35);
+S.add(new THREE.HemisphereLight(0xf4f7ff, 0x4a4640, 0.5));
+const sun = new THREE.DirectionalLight(0xffffff, 0.22);
 sun.position.set(0, 5, 2);
 S.add(sun);
-for (const x of [-7, 0, 7]) { // 천장 LED 조명 느낌
-  const l = new THREE.PointLight(0xeef4ff, .5, 9, 2);
-  l.position.set(x, 2.2, 0);
+for (const x of [-8, -2.7, 2.7, 8]) for (const z of [-.6, .6]) { // 천장 LED 조명 줄 두 개 (위에서 아래로 떨어지는 빛)
+  const l = new THREE.PointLight(0xf2f6ff, .36, 7, 2);
+  l.position.set(x, 2.25, z);
   S.add(l);
 }
 
@@ -67,11 +70,19 @@ function poly(g, pts) { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x
 // 금속·유리 반사용 환경맵 (밝은 조명 줄이 있는 방)
 const ENV = (() => {
   const es = new THREE.Scene();
-  es.add(new THREE.Mesh(new THREE.BoxGeometry(20, 6, 8), new THREE.MeshBasicMaterial({ color: 0x6b7078, side: THREE.BackSide })));
+  es.add(new THREE.Mesh(new THREE.BoxGeometry(20, 6, 8), new THREE.MeshBasicMaterial({ color: 0x8a9096, side: THREE.BackSide })));
   for (const z of [-1, 1]) {
     const l = new THREE.Mesh(new THREE.BoxGeometry(18, .1, .4), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     l.position.set(0, 2.8, z); es.add(l);
+    const l2 = new THREE.Mesh(new THREE.BoxGeometry(18, .05, .12), new THREE.MeshBasicMaterial({ color: 0xd8dde2 }));
+    l2.position.set(0, 2.5, z * 2.4); es.add(l2);
   }
+  for (const z of [-1, 1]) for (let x = -8; x <= 8; x += 4) { // 양옆 어두운 창 (반사에 띠가 생김)
+    const w = new THREE.Mesh(new THREE.BoxGeometry(3, 1.4, .05), new THREE.MeshBasicMaterial({ color: 0x202428 }));
+    w.position.set(x, .4, z * 3.95); es.add(w);
+  }
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(20, 1.2, 7.9), new THREE.MeshBasicMaterial({ color: 0xc4c8cc }));
+  wall.position.y = -1.6; es.add(wall);
   const f = new THREE.Mesh(new THREE.BoxGeometry(20, .1, 8), new THREE.MeshBasicMaterial({ color: 0x3a3c3e }));
   f.position.y = -2.9; es.add(f);
   const pm = new THREE.PMREMGenerator(R);
@@ -80,28 +91,48 @@ const ENV = (() => {
   return t;
 })();
 
-const lam = (c, map) => new THREE.MeshLambertMaterial({ color: c, map: map || null });
-const basic = (c, map) => new THREE.MeshBasicMaterial({ color: c, map: map || null });
+// 텍스처의 밝기를 높이로 보고 요철 방향(노멀맵)을 만듦. k = 요철 세기, inv = 어두운 곳이 튀어나옴
+const NMAP = new Map();
+function normalOf(src, k = 2, inv = false) {
+  const key = src.uuid + k + inv; if (NMAP.has(key)) return NMAP.get(key);
+  const cv = src.cv || src.image, w = cv.width, h = cv.height;
+  const d = cv.getContext('2d').getImageData(0, 0, w, h).data, H = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) H[i] = (d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11) / 255 * (inv ? -1 : 1);
+  const out = document.createElement('canvas'); out.width = w; out.height = h;
+  const og = out.getContext('2d'), img = og.createImageData(w, h), o = img.data;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const dx = H[y * w + (x + 1) % w] - H[y * w + (x - 1 + w) % w], dy = H[((y + 1) % h) * w + x] - H[((y - 1 + h) % h) * w + x];
+    let nx = -dx * k, ny = dy * k, nz = 1; const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+    const i = (y * w + x) * 4; o[i] = (nx * .5 + .5) * 255; o[i + 1] = (ny * .5 + .5) * 255; o[i + 2] = (nz * .5 + .5) * 255; o[i + 3] = 255;
+  }
+  og.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(out);
+  t.wrapS = src.wrapS; t.wrapT = src.wrapT; t.repeat.copy(src.repeat); t.anisotropy = src.anisotropy;
+  NMAP.set(key, t); return t;
+}
+// 광택 재질: r = 거칠기(0 거울 ~ 1 무광), m = 금속성, e = 주변 반사 세기, n = 노멀맵
+const lam = (c, map, o = {}) => new THREE.MeshStandardMaterial({ color: c, map: map || null, roughness: o.r ?? .6, metalness: o.m ?? 0, envMap: ENV, envMapIntensity: o.e ?? .45, normalMap: o.n || null });
+const basic = (c, map) => new THREE.MeshBasicMaterial({ color: c, map: map || null, toneMapped: false }); // 글씨·화면·불빛은 색 그대로
 const M = {
   steel: new THREE.MeshStandardMaterial({ color: 0xdde1e5, metalness: .9, roughness: .26, envMap: ENV }),
   brushed: new THREE.MeshStandardMaterial({ color: 0xb4b9be, metalness: .85, roughness: .45, envMap: ENV }),
   glass: new THREE.MeshStandardMaterial({ color: 0x9fb6c0, metalness: .3, roughness: .04, envMap: ENV, transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide }),
-  panel: lam(0xeceeeb),
-  ceil: new THREE.MeshLambertMaterial({ color: 0xeceeeb, emissive: 0x7a7c7c }), // 천장은 조명 받는 면이 아래라 스스로 밝게
-  gray: lam(0x8d9296),
-  dark: lam(0x2a2d31),
-  rubber: lam(0x18191b),
+  panel: lam(0xeceeeb, null, { r: .3, e: .7 }),
+  ceil: new THREE.MeshStandardMaterial({ color: 0xeceeeb, emissive: 0x5a5c5c, roughness: .35, metalness: .05, envMap: ENV, envMapIntensity: .6 }), // 천장은 조명 받는 면이 아래라 스스로 밝게
+  gray: lam(0x8d9296, null, { r: .4, m: .3, e: .7 }),
+  dark: lam(0x2a2d31, null, { r: .45, e: .6 }),
+  rubber: lam(0x18191b, null, { r: .85, e: .2 }),
   led: basic(0xffffff),
-  yellow: lam(0xf2c418),
-  red: lam(0xc0392b),
-  cable: lam(0x161616),
+  yellow: lam(0xf2c418, null, { r: .35, e: .6 }),
+  red: lam(0xc0392b, null, { r: .3, e: .6 }),
+  cable: lam(0x161616, null, { r: .7, e: .3 }),
 };
 
 function bx(w, h, d, m, x, y, z, p = S) {
   const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
   o.position.set(x, y, z); p.add(o); return o;
 }
-function cyl(r, len, m, x, y, z, axis = 'y', p = S, seg = 12) {
+function cyl(r, len, m, x, y, z, axis = 'y', p = S, seg = 24) {
   const g = new THREE.CylinderGeometry(r, r, len, seg);
   if (axis === 'x') g.rotateZ(Math.PI / 2); else if (axis === 'z') g.rotateX(Math.PI / 2);
   const o = new THREE.Mesh(g, m);
@@ -140,7 +171,7 @@ function rboxGeo(w, h, d, r) { // 모서리가 둥근 상자 (가운데 기준)
   const b = Math.min(r, d / 2 - .001, w / 2 - .002, h / 2 - .002);
   const iw = w - 2 * b, ih = h - 2 * b;
   const sh = rr(new THREE.Shape(), -iw / 2, -ih / 2, iw, ih, Math.min(r * .6, iw / 2, ih / 2));
-  const g = new THREE.ExtrudeGeometry(sh, { depth: d - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 4, curveSegments: 5 });
+  const g = new THREE.ExtrudeGeometry(sh, { depth: d - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 6, curveSegments: 8 });
   g.translate(0, 0, -(d - 2 * b) / 2);
   return rgeoCache[key] = g;
 }
@@ -166,7 +197,7 @@ function gasket(cx, cy, w, h, r, t, d, m, z, p = S) { // 둥근 테두리 (창�
 }
 function tube(pts, r, m, closed = false, p = S, seg = 64) { // 구부러진 파이프
   const c = new THREE.CatmullRomCurve3(pts.map(a => new THREE.Vector3(...a)), closed, 'catmullrom', .25);
-  const o = new THREE.Mesh(new THREE.TubeGeometry(c, seg, r, 10, closed), m);
+  const o = new THREE.Mesh(new THREE.TubeGeometry(c, seg, r, 16, closed), m);
   p.add(o); return o;
 }
 const wallFace = s => s > 0 ? 'nz' : 'pz'; // 양쪽 벽이 통로(가운데)를 바라보는 방향
@@ -319,37 +350,37 @@ function curve(a, c, b, n = 8) { // a → b 로 휘는 2차 곡선 위의 점들
 }
 
 // 재질: 흰 FRP 벽(살짝 광택), 천장, 반질반질한 바닥
-const panelMat = new THREE.MeshStandardMaterial({ color: 0xf3f4f1, roughness: .28, metalness: .05, envMap: ENV, envMapIntensity: .8 });
-const carCeil = new THREE.MeshStandardMaterial({ color: 0xf6f7f4, emissive: 0x6c6e6e, roughness: .35, metalness: .05, envMap: ENV, envMapIntensity: .6 });
-const coveMat = new THREE.MeshStandardMaterial({ color: 0xe9ebe8, emissive: 0x3a3c3c, roughness: .3, metalness: .05, envMap: ENV, envMapIntensity: .7 });
+const panelMat = new THREE.MeshStandardMaterial({ color: 0xeef0ec, roughness: .22, metalness: .05, envMap: ENV, envMapIntensity: 1 });
+const carCeil = new THREE.MeshStandardMaterial({ color: 0xf2f3f0, emissive: 0x4a4c4c, roughness: .35, metalness: .05, envMap: ENV, envMapIntensity: .6 });
+const coveMat = new THREE.MeshStandardMaterial({ color: 0xe6e8e5, emissive: 0x262828, roughness: .3, metalness: .05, envMap: ENV, envMapIntensity: .7 });
 floorTex.repeat.set(8, 1.4);
-const carFloor = new THREE.MeshStandardMaterial({ color: 0xffffff, map: floorTex, roughness: .22, metalness: 0, envMap: ENV, envMapIntensity: .8 });
+const carFloor = new THREE.MeshStandardMaterial({ color: 0xffffff, map: floorTex, normalMap: normalOf(floorTex, .5), roughness: .3, metalness: 0, envMap: ENV, envMapIntensity: .9 });
 pl(22, CAR_W * 2, carFloor, 0, 0, 0, 'up'); // 바닥
-pl(22, .76, new THREE.MeshLambertMaterial({ color: 0x9aa0a4, map: ventTex, emissive: 0x303436, emissiveMap: ventTex }), 0, 2.468, 0, 'down'); // 천장 가운데 (환기구, 짙은 회색)
+pl(22, .76, new THREE.MeshStandardMaterial({ color: 0x9aa0a4, map: ventTex, normalMap: normalOf(ventTex, 3), emissive: 0x303436, emissiveMap: ventTex, roughness: .4, metalness: .3, envMap: ENV, envMapIntensity: .5 }), 0, 2.468, 0, 'down'); // 천장 가운데 (환기구, 짙은 회색)
 
 // 좌석 재질: [방석, 엉덩이 패드, 등받이]. 일반석은 파랑, 노약자석은 빨강
-const fabricMat = (c, map) => new THREE.MeshStandardMaterial({ color: c, map, roughness: .92, metalness: 0 });
+const fabricMat = (c, map) => new THREE.MeshStandardMaterial({ color: c, map, normalMap: normalOf(map, 2.5), normalScale: new THREE.Vector2(.8, .8), roughness: .95, metalness: 0, envMap: ENV, envMapIntensity: .15 });
 const SEAT_BLUE = [fabricMat(0x2b3b7c, fabricTex), fabricMat(0x24336c, fabricTex), fabricMat(0x2b3b7c, quiltTex)];
 const SEAT_PRIO = [fabricMat(0xd65a7c, fabricTex), fabricMat(0xbf4a6c, fabricTex), fabricMat(0xd65a7c, quiltTex)];
 const shellMat = new THREE.MeshStandardMaterial({ color: 0xe6e9ec, roughness: .28, metalness: .05, envMap: ENV, envMapIntensity: .8 }); // 의자 셸 (흰 플라스틱)
 const partMat = new THREE.MeshStandardMaterial({ color: 0xb4b9be, roughness: .4, metalness: .2, envMap: ENV, side: THREE.DoubleSide }); // 좌석 끝 회색 칸막이
-const heaterMat = lam(0xffffff, grillTex);
+const heaterMat = lam(0xffffff, grillTex, { r: .45, m: .4, n: normalOf(grillTex, 4) });
 const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false });
 const aoRoundMat = new THREE.MeshBasicMaterial({ map: aoRoundTex, transparent: true, depthWrite: false });
 const ringGeo = (() => { // 세모 손잡이 (모서리가 둥근 삼각형 고리)
   const A = [0, .072], B = [-.07, -.05], Cc = [.07, -.05];
   const P = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 0];
   const pts = [P(A, B, .2), P(B, A, .2), P(B, Cc, .2), P(Cc, B, .2), P(Cc, A, .2), P(A, Cc, .2)].map(a => new THREE.Vector3(...a));
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'catmullrom', .3), 48, .012, 8, true);
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'catmullrom', .3), 64, .012, 12, true);
 })();
-const gripGeo = new THREE.CylinderGeometry(.017, .017, .1, 10); gripGeo.rotateZ(Math.PI / 2); // 손잡이 아래 고무 그립
+const gripGeo = new THREE.CylinderGeometry(.017, .017, .1, 16); gripGeo.rotateZ(Math.PI / 2); // 손잡이 아래 고무 그립
 const strapGeo = rboxGeo(.034, .2, .012, .005);
 const buckleGeo = rboxGeo(.044, .03, .022, .008);
-const clampGeo = new THREE.CylinderGeometry(.027, .027, .055, 12); clampGeo.rotateZ(Math.PI / 2);
+const clampGeo = new THREE.CylinderGeometry(.027, .027, .055, 20); clampGeo.rotateZ(Math.PI / 2);
 const ringMat = new THREE.MeshStandardMaterial({ color: 0xd9dde1, roughness: .25, metalness: 0, envMap: ENV, envMapIntensity: .6 });
 const ringRed = new THREE.MeshStandardMaterial({ color: 0xc8303a, roughness: .25, metalness: 0, envMap: ENV, envMapIntensity: .6 }); // 노약자석 앞 빨간 손잡이
 const bracketMat = new THREE.MeshStandardMaterial({ color: 0xf2f3f1, roughness: .25, metalness: .05, envMap: ENV }); // 손잡이 봉을 거는 흰 곡선 받침
-const strapMat = lam(0x8d9296), gripMat = lam(0x2b2d30);
+const strapMat = lam(0x8d9296, null, { r: .7 }), gripMat = lam(0x2b2d30, null, { r: .8, e: .2 });
 
 function decal(w, h, m, x, z, rotZ = 0) { // 바닥에 깔리는 그림자
   const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
@@ -542,7 +573,7 @@ for (const e of [-1, 1]) {
   bx(.1, .45, .26, M.red, xw - .05 * e, 1.25, -1.2); // 소화기함
   bx(.03, .32, .22, M.brushed, xw - .02 * e, 1.35, 1.2); // 비상인터폰
   cyl(.035, .02, M.red, xw - .04 * e, 1.4, 1.2, 'x');
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(.07, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.rubber);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(.07, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.rubber);
   dome.rotation.x = Math.PI; dome.position.set(xw - .5 * e, 2.44, 0); S.add(dome); // CCTV
 }
 
@@ -559,7 +590,7 @@ const bodyTex = ctex(512, 512, (g, w, h) => { // 헤어라인 스테인리스 (5
   g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(3, 0, 1, h);
   g.fillStyle = 'rgba(60,65,70,.6)'; for (let y = 16; y < h; y += 64) g.fillRect(6, y, 3, 3); // 리벳
 }, .5, .5);
-const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bodyTex, metalness: .55, roughness: .3, envMap: ENV, envMapIntensity: 1.7 });
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bodyTex, normalMap: normalOf(bodyTex, .6), metalness: .55, roughness: .3, envMap: ENV, envMapIntensity: 1.7 });
 const roofMat = new THREE.MeshStandardMaterial({ color: 0xc9ced3, map: bodyTex, metalness: .7, roughness: .4, envMap: ENV });
 const glossy = c => new THREE.MeshStandardMaterial({ color: c, metalness: .1, roughness: .22, envMap: ENV, envMapIntensity: .9 });
 const stripeMat = glossy(0x00a84d), stripeDark = glossy(0x00753a);
@@ -687,7 +718,7 @@ for (const e of [1, -1]) {
 }
 // 차체 아래: 기기함, 대차, 바퀴 (바퀴는 열차가 움직이면 굴러감)
 const underMat = lam(0x26282b), bogieMat = lam(0x1b1c1e), wheelMat = new THREE.MeshStandardMaterial({ color: 0x8a8d90, metalness: .8, roughness: .4, envMap: ENV });
-const WHEEL_R = .34, wheelGeo = new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, .1, 20);
+const WHEEL_R = .34, wheelGeo = new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, .1, 32);
 const wheels = [];
 for (const cx of [-44, -22, 0, 22, 44]) {
   bx(11.6, .36, 2.6, underMat, cx, -.54, 0);                             // 가운데 기기함
@@ -711,7 +742,7 @@ function spinWheels(d) { for (const w of wheels) w.rotation.y -= d / WHEEL_R; }
 // ---- 창밖: 터널 (조각을 이어 붙여서 계속 흘러가게) ----
 const SEG = 4, TUN = 52; // 조각 길이, 터널 범위(±)
 const tunnel = [];
-const concMat = lam(0x8a8a8a, concreteTex); // 터널은 어둡게
+const concMat = lam(0x8a8a8a, concreteTex, { r: .9, e: .15, n: normalOf(concreteTex, 2) }); // 터널은 어둡게
 const tunLamp = basic(0xffe2a0), exitGreen = basic(0x22dd66);
 for (const s of [-1, 1]) for (let i = 0; i < (TUN * 2) / SEG; i++) {
   const g = new THREE.Group(); S.add(g);
@@ -729,7 +760,7 @@ for (const s of [-1, 1]) for (let i = 0; i < (TUN * 2) / SEG; i++) {
 // ---- 역 승강장 (양쪽 상대식, 스크린도어) ----
 const SL = 40; // 승강장 반 길이
 const ST = new THREE.Group(); S.add(ST);
-const wallMat = lam(0xd9d9d9, tileTex), pillarMat = lam(0xd9d9d9, pillarTex);
+const wallMat = lam(0xd9d9d9, tileTex, { r: .18, e: .8, n: normalOf(tileTex, 3) }), pillarMat = lam(0xd9d9d9, pillarTex, { r: .18, e: .8, n: normalOf(pillarTex, 3) });
 const signTex = { 1: ctex(1024, 300), '-1': ctex(1024, 300) };
 const signMat = { 1: basic(0xffffff, signTex[1]), '-1': basic(0xffffff, signTex[-1]) };
 const trTex = ctex(512, 160), trMat = basic(0xffffff, trTex), trMeshes = [];
@@ -755,9 +786,9 @@ const poemMat = basic(0xffffff, ctex(256, 300, (g, w, h) => {
   ['덜컹이는 아침에도', '누군가의 자리는', '한 정거장쯤 뒤에', '비어 있기 마련이다'].forEach((t, i) => fit(g, t, 24, 80 + i * 40, 210, 22, '500'));
   g.fillStyle = LINE2; g.fillRect(24, h - 30, 40, 4);
 }));
-const floorMat = lam(0xffffff, graniteTex), tactMat = lam(0xffffff, tactileTex);
-const stCeil = new THREE.MeshLambertMaterial({ color: 0x9a9ea3, emissive: 0x2e3134 }), stLight = basic(0xf6f9ff);
-const stBulk = new THREE.MeshLambertMaterial({ color: 0x6d7378, emissive: 0x24272a, side: THREE.DoubleSide }); // 스크린도어 위 벽 (양쪽에서 보임)
+const floorMat = lam(0xffffff, graniteTex, { r: .2, e: .75, n: normalOf(graniteTex, .5) }), tactMat = lam(0xffffff, tactileTex, { r: .45, e: .25, n: normalOf(tactileTex, 8, true) }); tactMat.emissive.set(0x3a2c00);
+const stCeil = new THREE.MeshStandardMaterial({ color: 0x9a9ea3, emissive: 0x2e3134, roughness: .45, metalness: .4, envMap: ENV, envMapIntensity: .5 }), stLight = basic(0xf6f9ff);
+const stBulk = new THREE.MeshStandardMaterial({ color: 0x6d7378, emissive: 0x24272a, roughness: .35, metalness: .5, envMap: ENV, envMapIntensity: .7, side: THREE.DoubleSide }); // 스크린도어 위 벽 (양쪽에서 보임)
 const psdLeaves = [];
 const PILLAR_X = [-30, -18, -6, 6, 18, 30];
 const psdDoors = [-44, -22, 0, 22, 44].flatMap(cx => DOORS_X.map(d => cx + d)).filter(x => Math.abs(x) < SL - 1.2); // 열차 각 칸 문 위치에 맞춤
@@ -784,13 +815,13 @@ const ceilTex = ctex(128, 128, (g, w, h) => { // 알루미늄 띠 천장
   for (let y = 0; y < h; y += 16) { g.fillStyle = '#7d8287'; g.fillRect(0, y, w, 3); g.fillStyle = '#e1e4e7'; g.fillRect(0, y + 3, w, 2); }
 }, 80, 4);
 const stepTex = graniteTex.clone(); stepTex.needsUpdate = true; stepTex.repeat.set(1, 1);
-const stepMat = lam(0xffffff, stepTex), nosingMat = lam(0xe8b400);
+const stepMat = lam(0xffffff, stepTex, { r: .3, e: .6, n: normalOf(stepTex, 1.5) }), nosingMat = lam(0xe8b400, null, { r: .4, m: .3 });
 const escTex = ctex(64, 64, (g, w, h) => { // 에스컬레이터 발판 홈
   g.fillStyle = '#3a3d40'; g.fillRect(0, 0, w, h);
   g.fillStyle = '#7a7f84'; for (let x = 2; x < w; x += 6) g.fillRect(x, 0, 2, h);
 }, 4, 1);
-const escMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: escTex, metalness: .6, roughness: .45, envMap: ENV });
-const railMat = lam(0x161718);
+const escMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: escTex, normalMap: normalOf(escTex, 4), metalness: .6, roughness: .45, envMap: ENV });
+const railMat = lam(0x161718, null, { r: .3, e: .6 });
 const concourse = basic(0xffffff, ctex(512, 256, (g, w, h) => { // 계단 위로 보이는 대합실
   const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#f4f6f8'); gr.addColorStop(1, '#c9cdd1');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
@@ -934,7 +965,7 @@ function elevator(s) {
 }
 
 // 선로 쪽 재질 (열차가 떠나면 보임)
-const trackWall = lam(0x6a6864, concreteTex), sleeperMat = lam(0x5b554d);
+const trackWall = lam(0x6a6864, concreteTex, { r: .9, e: .1, n: normalOf(concreteTex, 2) }), sleeperMat = lam(0x5b554d, null, { r: .9, e: .1 });
 // 승강장 물품보관함: 앞에 서서 E를 누르면 단계 선택 (game.js가 LOCKER 위치로 거리 판정)
 const LOCKER = { x: -4.5, s: -1, z: 7.6 };   // z = 플레이어가 설 수 있는 보관함 앞 |z|
 // 실제 역 물품보관함처럼 (위 "나가는 곳" 표지판(1.9m~)을 가리지 않는 높이): 반짝이는 금속 문 12칸(문마다 번호판·LED·손잡이·통풍구), 가운데 터치스크린 키오스크, 위에 불 켜진 간판
@@ -1022,7 +1053,7 @@ for (const s of [-1, 1]) {
   // 계단·엘리베이터 (계단 위쪽은 천장을 비움)
   const [oLo, oHi] = stairs(s);
   elevator(s);
-  const ceilMat = new THREE.MeshLambertMaterial({ map: ceilTex, emissive: 0x2e3134 });
+  const ceilMat = new THREE.MeshStandardMaterial({ map: ceilTex, normalMap: normalOf(ceilTex, 3), emissive: 0x2e3134, roughness: .35, metalness: .6, envMap: ENV, envMapIntensity: .6 });
   pl(SL * 2, 3.48, ceilMat, 0, 3.6, 4.16 * s, 'down', ST);
   for (const [a, b] of [[-SL, oLo], [oHi, SL]]) pl(b - a, 2.6, ceilMat, (a + b) / 2, 3.6, 7.2 * s, 'down', ST);
   for (let x = -SL + 2; x < SL; x += 4) for (const zz of [3.9, 7]) {
@@ -1031,7 +1062,7 @@ for (const s of [-1, 1]) {
     bx(2.9, .04, .2, stLight, x, 3.56, zz * s, ST);
   }
   for (let x = -36; x <= 36; x += 12) { // CCTV, 스피커
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(.08, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.rubber);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(.08, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.rubber);
     dome.rotation.x = Math.PI; dome.position.set(x + 2, 3.6, 3.3 * s); ST.add(dome);
     rbox(.3, .18, .18, .04, lam(0xe6e8ea), x - 2, 3.5, 5.0 * s, ST);
   }
@@ -1111,7 +1142,7 @@ for (const s of [-1, 1]) {
   }
   // 승강장 끝벽, 열차와 승강장 사이 틈
   for (const e of [-1, 1]) {
-    const w = pl(6.1, 3.6, new THREE.MeshLambertMaterial({ map: concreteTex, side: THREE.DoubleSide }), SL * e, 1.8, zc, 'px', ST);
+    const w = pl(6.1, 3.6, new THREE.MeshStandardMaterial({ map: concreteTex, normalMap: normalOf(concreteTex, 2), roughness: .9, envMap: ENV, envMapIntensity: .1, side: THREE.DoubleSide }), SL * e, 1.8, zc, 'px', ST);
     w.material.color.set(0x8a8a8a);
   }
   bx(SL * 2, .05, .2, M.rubber, 0, -.3, 2.4 * s, ST);
@@ -1264,7 +1295,7 @@ function label(w = 256) {
   cv.width = W; cv.height = H;
   const tex = new THREE.CanvasTexture(cv);
   tex.anisotropy = 4;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, toneMapped: false }));
   sp.size = h => { sp.h = h; sp.scale.set(h * w / 64, h, 1); return sp; };
   sp.size(.4);
   sp.renderOrder = 9;
