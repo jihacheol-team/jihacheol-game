@@ -163,6 +163,7 @@ const NEXT_TRAIN = 4, DOOR_TIME = 9, RUN = 150, LEAVE_A = 1.3, ARRIVE_A = 1.5, A
 const ARRIVE_V = Math.sqrt(2 * ARRIVE_A * ARRIVE_D), ARRIVE_T = ARRIVE_V / ARRIVE_A; // 들어올 때 처음 속도(약 76km/h), 걸리는 초
 let intro = null;
 function startIntro() {
+  save = loadSave(); setLockerLeds(save.open, save.clear); // 승강장 보관함 LED = 단계 잠금 상태
   $('start').classList.add('hide');
   intro = { x: -3, z: -6.5 + GAP, stn: 0, sx: 0, tr: 'here', tt: 9, left: Infinity, path: null, inside: false, close: 0, open: 1 };
   player.yaw = Math.PI; // 열차 쪽을 봄
@@ -177,6 +178,7 @@ function atOpenDoor() {
 }
 // 이 역에서 내리기 → 승강장으로 나감. 열차는 원래 시간에 떠난다
 function getOff() {
+  setLockerLeds(save.open, save.clear);
   const side = Math.sign(player.z) || 1;
   intro = { x: nearDoor(player.x), z: side * (3.2 - GAP), stn: st, sx: 0, tr: 'here', tt: 9, left: TIMING.stop - pt, path: null, inside: false, close: 0, open: 1, off: true };
   player.yaw = side > 0 ? Math.PI : 0; // 승강장 쪽을 봄
@@ -358,6 +360,10 @@ function openLockers(fromGame = false) {
   keys.KeyW = keys.KeyA = keys.KeyS = keys.KeyD = 0;
   $('start').classList.add('hide'); $('end').classList.add('hide'); $('lock').classList.remove('hide');
   const cab = $('cab'); cab.innerHTML = '';
+  // 가운데 키오스크 (터치스크린 + 카드 리더). 보관함 문은 키오스크 양옆으로 줄마다 01~04
+  const k = document.createElement('div'); k.className = 'kiosk';
+  k.innerHTML = '<div class="kscr"><div class="kt">스마트 보관함</div><b id="knum"></b><span id="kname"></span><em id="kstate"></em></div><div class="kcard"></div><div class="kslot"></div><div class="kspk"></div>';
+  cab.append(k);
   LEVELS.forEach((L, i) => {
     const locked = i > save.open, clear = save.clear.includes(i);
     const b = document.createElement('button');
@@ -379,8 +385,13 @@ function lockedShake(b, i) {
 function selectLocker(i) {
   pickLv = i;
   const L = LEVELS[i], locked = i > save.open;
-  [...$('cab').children].forEach((b, j) => b.classList.toggle('sel', j === i && !locked));
-  [...$('cab').children].forEach((b, j) => b.classList.toggle('focus', j === i));
+  const doors = [...$('cab').querySelectorAll('.lk')];
+  doors.forEach((b, j) => b.classList.toggle('sel', j === i && !locked));
+  doors.forEach((b, j) => b.classList.toggle('focus', j === i));
+  $('knum').textContent = String(i + 1).padStart(2, '0');
+  $('kname').textContent = locked ? '잠겨 있어요' : L.n;
+  $('kstate').textContent = locked ? '🔒 사용 중' : save.clear.includes(i) ? '★ 클리어' : '● 이용 가능';
+  $('kstate').className = locked ? 'no' : '';
   const rules = [
     `🎯 목표 ${L.goal}점 (앉아 있으면 초당 10점)`,
     L.sitMax ? `🪑 한 번에 ${L.sitMax}초까지만 앉기 (넘으면 눈치↑)` : '🪑 앉는 시간 제한 없음',

@@ -936,31 +936,81 @@ function elevator(s) {
 const trackWall = lam(0x6a6864, concreteTex), sleeperMat = lam(0x5b554d);
 // 승강장 물품보관함: 앞에 서서 E를 누르면 단계 선택 (game.js가 LOCKER 위치로 거리 판정)
 const LOCKER = { x: -4.5, s: -1, z: 7.6 };   // z = 플레이어가 설 수 있는 보관함 앞 |z|
-const lockerFront = basic(0xffffff, ctex(512, 420, (g, w, h) => {
-  const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#aeb5bb'); gr.addColorStop(.5, '#d5dadf'); gr.addColorStop(1, '#a9b0b6');
-  g.fillStyle = '#2b3036'; g.fillRect(0, 0, w, h);
-  g.fillStyle = '#ffd400'; g.fillRect(8, 8, w - 16, 52);
-  g.fillStyle = '#1b1b1b'; g.textBaseline = 'middle'; g.textAlign = 'left';
-  fit(g, '물품보관함', 22, 35, 220, 34); g.textAlign = 'right'; fit(g, 'LOCKERS · 단계 선택', w - 22, 36, 220, 20, '700');
-  const cw = (w - 16 - 3 * 6) / 4, chh = (h - 72 - 8 - 2 * 6) / 3;
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
-    const x = 8 + c * (cw + 6), y = 68 + r * (chh + 6), n = r * 4 + c + 1;
-    g.fillStyle = gr; g.fillRect(x, y, cw, chh);
-    g.strokeStyle = '#7b858d'; g.lineWidth = 3; g.strokeRect(x + 1.5, y + 1.5, cw - 3, chh - 3);
-    g.fillStyle = '#1b2128'; g.fillRect(x + 10, y + 10, 40, 24);
-    g.fillStyle = '#fff'; g.textAlign = 'center'; fit(g, String(n).padStart(2, '0'), x + 30, y + 23, 34, 18, '900');
-    g.fillStyle = '#0b1a10'; g.fillRect(x + cw - 54, y + 10, 44, 18);
-    g.fillStyle = '#3ddc84'; fit(g, n === 1 ? '비어있음' : '···', x + cw - 32, y + 20, 40, 11, '700');
-    g.fillStyle = '#5a636b'; for (let k = 0; k < 4; k++) g.fillRect(x + 24, y + chh * .45 + k * 6, cw - 70, 2);
-    g.fillStyle = '#8a949c'; g.beginPath(); g.arc(x + cw - 20, y + chh / 2 + 4, 9, 0, 7); g.fill();
+// 실제 역 물품보관함처럼 (위 "나가는 곳" 표지판(1.9m~)을 가리지 않는 높이): 반짝이는 금속 문 12칸(문마다 번호판·LED·손잡이·통풍구), 가운데 터치스크린 키오스크, 위에 불 켜진 간판
+// 문 LED 색은 setLockerLeds()로 단계 잠금 상태에 맞춤 (초록 = 열림, 노랑 = 클리어, 빨강 = 잠김)
+const lockerLeds = [];
+const LK_DOOR = new THREE.MeshStandardMaterial({ color: 0xeef1f4, metalness: .45, roughness: .22, envMap: ENV, envMapIntensity: 1.1 });
+const LK_BODY = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, metalness: .6, roughness: .35, envMap: ENV });
+const LK_GLASS = new THREE.MeshStandardMaterial({ color: 0x0d1014, metalness: .3, roughness: .08, envMap: ENV, envMapIntensity: 1.2 });
+const LK_NAVY = new THREE.MeshStandardMaterial({ color: 0x14306b, metalness: .3, roughness: .25, envMap: ENV });
+const lkVent = new THREE.MeshBasicMaterial({ transparent: true, map: ctex(64, 32, (g, w, h) => {
+  g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(40,46,52,.75)';
+  for (let y = 3; y < h; y += 7) g.fillRect(4, y, w - 8, 3);
+}) });
+const lkSign = basic(0xffffff, ctex(1024, 100, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#1d3f86'); gr.addColorStop(1, '#122c62');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#ffd400'; g.fillRect(0, 0, 14, h);
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(62, h / 2, 26, 0, 7); g.fill();
+  g.fillStyle = '#1d3f86'; g.fillRect(50, 40, 24, 22); g.fillRect(55, 33, 14, 9); // 가방 아이콘
+  g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  fit(g, '물품보관함', 104, h / 2 + 2, 260, 56);
+  g.fillStyle = '#b9cdf5'; fit(g, 'Lockers  ·  储物柜  ·  コインロッカー', 400, h / 2 + 4, 380, 26, '600');
+  g.fillStyle = '#ffd400'; g.textAlign = 'right'; fit(g, '단계 선택 (E)', w - 24, h / 2 + 2, 200, 30, '800');
+}));
+const lkScreen = basic(0xffffff, ctex(360, 480, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#0f2c63'); gr.addColorStop(1, '#0a1a3a');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#ffd400'; g.fillRect(0, 0, w, 64);
+  g.fillStyle = '#142a55'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, '스마트 보관함', w / 2, 34, w - 30, 34, '900');
+  g.fillStyle = '#fff'; fit(g, '단계를 선택하세요', w / 2, 96, w - 40, 26, '800');
+  for (let i = 0; i < 12; i++) {
+    const c = i % 4, r = i / 4 | 0, x = 22 + c * 80, y = 128 + r * 74;
+    g.fillStyle = i < 3 ? '#2fbf71' : '#2a3e66'; g.beginPath(); g.roundRect ? g.roundRect(x, y, 70, 62, 8) : g.rect(x, y, 70, 62); g.fill();
+    g.fillStyle = '#fff'; fit(g, String(i + 1).padStart(2, '0'), x + 35, y + 31, 60, 26, '900');
   }
+  g.fillStyle = '#ffffff22'; g.fillRect(22, 362, w - 44, 2);
+  g.fillStyle = '#cfe0ff'; fit(g, '보관함 앞에서  E  를 누르세요', w / 2, 398, w - 40, 22, '700');
+  g.fillStyle = '#2fbf71'; g.beginPath(); g.roundRect ? g.roundRect(60, 424, w - 120, 40, 20) : g.rect(60, 424, w - 120, 40); g.fill();
+  g.fillStyle = '#fff'; fit(g, '이용 시작', w / 2, 445, 200, 22, '900');
+}));
+const lkPlate = n => basic(0xffffff, ctex(96, 48, (g, w, h) => {
+  g.fillStyle = '#1b2128'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, String(n).padStart(2, '0'), w / 2, h / 2 + 2, w - 12, 34, '900');
 }));
 function lockerBank(x, s) {
-  const side = lam(0x8f979e), body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.84, .6),
-    [side, side, side, side, s < 0 ? lockerFront : side, s < 0 ? side : lockerFront]);
-  body.position.set(x, .92, 8.15 * s); ST.add(body);   // 위 "나가는 곳" 표지판(1.9m~)을 가리지 않는 높이
-  bx(2.44, .04, .64, M.brushed, x, 1.86, 8.15 * s, ST);   // 위 테두리
-  bx(2.44, .06, .62, M.dark, x, .03, 8.15 * s, ST);       // 받침
+  const G = new THREE.Group(); G.position.set(x, 0, 8.15 * s); G.rotation.y = s < 0 ? 0 : Math.PI; ST.add(G); // 앞면(+z)이 승강장 쪽
+  const W = 3.0, F = .3;                                    // 폭, 앞면 z
+  rbox(W, 1.58, .6, .03, LK_BODY, 0, .87, 0, G);            // 몸통
+  bx(W - .04, .08, .54, M.dark, 0, .04, -.01, G);            // 받침
+  rbox(W + .06, .24, .64, .05, LK_NAVY, 0, 1.78, 0, G);       // 간판 상자
+  pl(W - .1, .2, lkSign, 0, 1.78, F + .022, 'pz', G);
+  bx(W - .1, .012, .03, basic(0xffffff), 0, 1.65, F + .01, G); // 간판 아래 LED 줄 (문을 비추는 조명)
+  for (const o of [-1, 1]) rbox(.04, 1.62, .62, .015, M.steel, o * (W / 2 + .01), .86, 0, G); // 옆 스테인리스 테
+  // 가운데 키오스크: 검은 유리판, 터치스크린, 카드 리더, 영수증 구멍, 스피커
+  rbox(.76, 1.48, .04, .02, LK_GLASS, 0, .88, F + .02, G);
+  pl(.48, .64, lkScreen, 0, 1.22, F + .042, 'pz', G);
+  rbox(.52, .68, .012, .01, M.dark, 0, 1.22, F + .036, G);
+  rbox(.24, .14, .06, .02, M.brushed, 0, .74, F + .06, G);   // 카드 리더
+  bx(.14, .006, .02, basic(0x39e07a), 0, .78, F + .092, G);
+  bx(.3, .012, .02, M.rubber, 0, .58, F + .045, G);           // 영수증 구멍
+  pl(.22, .1, lkVent, 0, .38, F + .042, 'pz', G);             // 스피커
+  // 문 12칸: 왼쪽 2열 + 오른쪽 2열, 3줄. 번호는 줄마다 왼쪽에서 오른쪽 (단계 선택 화면과 같은 순서)
+  const cols = [-1.2, -.68, .68, 1.2], cw = .5, rh = .47;
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
+    const n = r * 4 + c + 1, cx = cols[c], cy = 1.6 - rh / 2 - r * (rh + .02);
+    rbox(cw, rh, .03, .012, LK_DOOR, cx, cy, F + .015, G);
+    pl(.11, .055, lkPlate(n), cx - cw / 2 + .085, cy + rh / 2 - .06, F + .032, 'pz', G);
+    const led = basic(0x2fdc7a); lockerLeds[n - 1] = led;
+    cyl(.012, .01, led, cx + cw / 2 - .06, cy + rh / 2 - .06, F + .035, 'z', G, 10);
+    pl(.26, .09, lkVent, cx - .03, cy + .06, F + .032, 'pz', G);
+    rbox(.03, .12, .03, .012, M.steel, cx + cw / 2 - .07, cy - .05, F + .045, G); // 손잡이
+    cyl(.016, .012, M.dark, cx + cw / 2 - .07, cy + .04, F + .036, 'z', G, 12);    // 열쇠 구멍
+  }
+}
+// 단계 잠금 상태를 보관함 LED에 표시 (game.js가 부름)
+function setLockerLeds(open, clear = []) {
+  lockerLeds.forEach((m, i) => m.color.set(clear.includes(i) ? 0xffcf2a : i <= open ? 0x2fdc7a : 0xff3b30));
 }
 
 for (const s of [-1, 1]) {
