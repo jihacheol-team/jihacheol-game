@@ -18,6 +18,10 @@ function reset() {
 const keys = {};
 addEventListener('keydown', e => {
   keys[e.code] = 1;
+  if (!$('start').classList.contains('hide')) { // 시작 화면: Enter / Space로 시작
+    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); startIntro(); }
+    return;
+  }
   if ((e.code === 'KeyE' || e.code === 'Space') && !over) { e.preventDefault(); act(); }
 });
 addEventListener('keyup', e => keys[e.code] = 0);
@@ -37,9 +41,18 @@ function msg(t) {
   const m = $('msg'); m.textContent = t; m.style.opacity = 1;
   clearTimeout(msgTimer); msgTimer = setTimeout(() => m.style.opacity = 0, 1800);
 }
+// 화면 가운데 큰 글씨 (역 이름, 출발 등)
+let bannerTimer;
+function banner(big, small, ms = 3200) {
+  const b = $('banner');
+  $('bbig').textContent = big; $('bsmall').textContent = small;
+  b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), ms);
+}
 
 // 앉기 / 일어나기 (할머니 근처에서 일어나면 양보)
 function act() {
+  if (intro) { introBoard(); return; }
   if (player.seat) {
     const s = player.seat; s.occ = null; player.seat = null; player.yaw = s.z > 0 ? 0 : Math.PI;
     if (granny && granny.state === 'stand' && Math.abs(granny.g.position.x - s.x) < 3) {
@@ -78,6 +91,70 @@ function arrive() {
   if (m) msg(m);
 }
 
+// ---- 인트로: 신림역 승강장을 걸어 다니다가 열린 문으로 타면 게임 시작 ----
+let intro = null; // { x, z, path, inside, close }
+function startIntro() {
+  $('start').classList.add('hide');
+  intro = { x: -3, z: -6.5, path: null, inside: false, close: 0 };
+  player.yaw = Math.PI; // 열차 쪽을 봄
+  $('st').textContent = '신림역 승강장 · 열린 문으로 타세요';
+  banner('신림역', '열린 문으로 열차에 타세요  ·  W A S D 걷기  ·  E 타기', 3600);
+}
+// 문 안으로 걸어 들어가기. door를 안 주면(E키) 가까운 열린 문으로 감
+function introBoard(door) {
+  const it = intro;
+  if (it.path || it.inside) return;
+  if (door === undefined) {
+    door = [-8.6, 8.6].reduce((a, b) => Math.abs(b - it.x) < Math.abs(a - it.x) ? b : a);
+    if (Math.abs(door - it.x) > 3) { msg('열린 문 앞으로 가세요'); return; }
+  }
+  const s = Math.sign(it.z) || -1;
+  it.path = Math.abs(it.z) > 3 ? [[door, s * 3], [door * .96, 0]] : [[door * .96, 0]];
+}
+function updateIntro(dt) {
+  const it = intro;
+  let moving = false, doorOpen = 1;
+  player.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2 * dt;
+  if (it.path) { // 정해진 길로 걸어서 탑승
+    const [tx, tz] = it.path[0], dx = tx - it.x, dz = tz - it.z, d = Math.hypot(dx, dz), step = 2.4 * dt;
+    if (d <= step) { it.x = tx; it.z = tz; it.path.shift(); if (!it.path.length) { it.path = null; it.inside = true; } }
+    else { it.x += dx / d * step; it.z += dz / d * step; }
+    if (d > .05) { // 가는 쪽으로 고개 돌리기
+      const want = Math.atan2(-dx, -dz);
+      player.yaw += Math.atan2(Math.sin(want - player.yaw), Math.cos(want - player.yaw)) * Math.min(1, dt * 5);
+    }
+    moving = true;
+  } else if (it.inside) { // 탔으면 문 닫히고 출발
+    it.close += dt;
+    doorOpen = Math.max(0, 1 - it.close * 1.6);
+    if (it.close > 1.1) {
+      intro = null;
+      player.x = Math.max(-9.5, Math.min(9.5, it.x)); player.seat = null;
+      phase = 'move'; pt = 0;
+      updateStationText();
+      banner('출발!', '내릴 사람을 찾아서 강남까지 앉아서 가 보세요', 2600);
+      return;
+    }
+  } else { // 자유롭게 걷기: W/S 앞뒤, A/D 옆, 마우스·←→ 둘러보기
+    const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+    const r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + player.tx;
+    if (f || r) {
+      const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), sp = 2.8 * dt;
+      const door = walkStation(it, (-sy * f + cy * r) * sp, (-cy * f - sy * r) * sp);
+      if (door !== null) introBoard(door);
+      if (it.blocked && T - (it.warned || -9) > 2.5) { // 계단·엘리베이터로는 못 나감
+        msg(it.blocked === 'stair' ? '지금은 출근길! 나가지 말고 열차를 타세요 🚇' : '엘리베이터 점검 중이에요');
+        it.warned = T;
+      }
+      moving = true;
+    }
+  }
+  updateWorld(dt, 0, doorOpen);
+  updateWalkCamera(it, player.yaw, T, moving);
+  for (const p of P) animateP(p, dt, player); // 열차 안 승객들 움직임 (passengers.js 함수를 부르기만 함)
+  $('sit').textContent = '열차 타기 (E)';
+}
+
 // ---- 메인 루프 ----
 let last = performance.now(), T = 0;
 function loop(now) {
@@ -85,7 +162,14 @@ function loop(now) {
   requestAnimationFrame(loop);
   resizeIfNeeded();
   const started = $('start').classList.contains('hide');
-  if (over || !started) return R.render(S, C);
+  if (!started) { // 시작 화면 뒤: 승강장에서 열차를 보여줌
+    updateWorld(dt, 0, 1);
+    updateTitleCamera(T);
+    for (const p of P) animateP(p, dt, player);
+    return R.render(S, C);
+  }
+  if (over) return R.render(S, C);
+  if (intro) { updateIntro(dt); return R.render(S, C); }
 
   // 열차 단계: move → brake → stop → move
   pt += dt; let speed = 0, doorOpen = 0;
@@ -127,5 +211,5 @@ function loop(now) {
 
 reset();
 requestAnimationFrame(loop);
-$('go').onclick = () => { $('start').classList.add('hide'); msg('출발합니다! 내릴 사람을 찾아보세요'); };
+$('go').onclick = () => startIntro();
 $('again').onclick = () => { $('end').classList.add('hide'); reset(); msg('다시 출발!'); };
