@@ -465,6 +465,10 @@ function resetPassengers() {
   granny = null;
 }
 
+// 문은 객차 옆면(z=±2.2)에 있다. 승객은 여기서 타고 여기로 내린다
+const DOOR_X = 8.6, DOOR_Z = 2.2;
+function doorZ() { return Math.random() < .5 ? -DOOR_Z : DOOR_Z; }
+
 // 역 도착: 내릴 사람 내리고, 새 승객 타고, 할머니 등장
 // 환승역: 많이 타고 많이 내린다 (station = STATIONS 번호: 4=사당, 7=교대)
 const TRANSFER = { 4: '사당', 7: '교대' };
@@ -475,12 +479,12 @@ function onArrive(station, playerX) {
   const n = xfer ? 4 + Math.floor(Math.random() * 3) : 1 + Math.floor(Math.random() * 2);
   for (let i = 0; i < n; i++) {
     const k = Math.random() < .12 ? 'sleeper' : ['worker', 'student', 'normal', 'college'][Math.floor(Math.random() * 4)];
-    const p = mkP(k, Math.random() < .5 ? -8.6 : 8.6, 0);
+    const p = mkP(k, Math.random() < .5 ? -8.6 : 8.6, doorZ());   // 문으로 들어온다
     p.state = 'board'; p.delay = 1 + Math.random() * 1.5 + (xfer ? i * .5 : 0); p.rides = 2 + Math.floor(Math.random() * 3); p.wantDoor = Math.random() < .85;
   }
   if (xfer) return `${TRANSFER[station]}역 환승! 사람이 몰려와요`;
   if (station === 3 && !granny) {
-    granny = mkP('granny', 8.6, 0);
+    granny = mkP('granny', 8.6, doorZ());
     granny.state = 'stand';
     return '할머니가 타셨습니다…';
   }
@@ -522,9 +526,14 @@ function updatePassengers(dt, player, phase, pt) {
   let maxAnger = 0, exploded = null;
   for (const p of P.slice()) {
     if (p.state === 'leave') {
-      const tx = p.g.position.x > 0 ? 8.6 : -8.6;
-      p.g.position.x += Math.sign(tx - p.g.position.x) * (p.rush ? 3.8 : 1.5) * dt; p.g.position.z -= Math.sign(p.g.position.z) * Math.min(Math.abs(p.g.position.z), 1.5 * dt);
-      if (Math.abs(tx - p.g.position.x) < .1) rmP(p);
+      // 통로로 나와서 가까운 문까지 걷고, 문 앞에서 옆으로 빠진다
+      const pos = p.g.position, spd = p.rush ? 3.8 : 1.5, tx = pos.x > 0 ? DOOR_X : -DOOR_X;
+      if (p.exitZ === undefined) p.exitZ = pos.z === 0 ? doorZ() : Math.sign(pos.z) * DOOR_Z;
+      const near = Math.abs(tx - pos.x) < 1.3;
+      const tz = near ? p.exitZ : Math.sign(pos.z || 1) * Math.min(Math.abs(pos.z), .7);
+      pos.x += Math.sign(tx - pos.x) * Math.min(Math.abs(tx - pos.x), spd * dt);
+      pos.z += Math.sign(tz - pos.z) * Math.min(Math.abs(tz - pos.z), spd * dt);
+      if (Math.abs(tx - pos.x) < .1 && Math.abs(p.exitZ - pos.z) < .15) rmP(p);
       continue;
     }
     if (p.state === 'board') { p.delay -= dt; if (p.delay < 0) seekSeat(p, dt, 1); }
