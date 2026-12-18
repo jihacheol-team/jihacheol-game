@@ -14,6 +14,15 @@ const TYPES = {
   granny:  { n: '할머니', c: 0xb0a8a0 },
   college: { n: '대학생', c: 0x4a5a7a },      // 큰 백팩, 폰 보다가 막판에 내림 (단서가 늦게 뜸)
   sleeper: { n: '😴 자는 승객', c: 0x6b7a4a },   // 이어폰 끼고 자다가 내릴 역에서 갑자기 깨서 뛰어 내림 (단서 없음)
+  grandpa: { n: '할아버지', c: 0x6b6458 },
+  pregnant: { n: '🤰 임산부', c: 0xe58fb0 },
+};
+// 노약자: 빈자리가 있으면 그냥 앉고, 없을 때만 앉아 있는 플레이어 앞에 와서 노려본다
+const NEEDY = ['granny', 'grandpa', 'pregnant'];
+const GLARE_LINES = {
+  granny: ['아이고 다리야…', '(빤히)', '요즘 젊은 사람들은…', '에휴… 허리야…'],
+  grandpa: ['(헛기침) 크흠!', '(지팡이 탁탁)', '나 때는 말이야…', '(빤히)'],
+  pregnant: ['(배를 쓰다듬으며 한숨)', '…(빤히)', '아… 어지러워…', '(임산부 배지 만지작)'],
 };
 
 // 내리기 전 단서 (종류별로 여러 개, 승객마다 하나를 랜덤으로 보여준다)
@@ -28,6 +37,10 @@ const FISH = { student: .4, college: .15, worker: .06, normal: .06 };  // 정거
 const FAKE_TELL = .5;                                       // 낚시 단서에 '…?'가 붙을 확률 (낮출수록 구분이 어려움)
 const CLUE_DELAY = 3;                                       // 달리는 중 몇 초 뒤부터 단서가 뜨는지
 const CLUE_DELAY_BY = { college: 6.5 };                     // 종류별 예외: 대학생은 폰만 보다가 내리기 직전에야 움직인다
+// 난이도: game.js가 단계를 고를 때 이 값을 바꿔 넣는다 (기본값 = 예전 밸런스)
+// needy: 역마다 노약자가 탈 확률, needyMax: 칸 안에 동시에 있을 수 있는 노약자 수,
+// crowd: 역마다 더 타는 사람 수, ajumma: 아줌마 속도 배율, fish: 낚시 확률 배율, fakeTell: 낚시 단서에 '…?'가 붙을 확률
+const DIFF = { needy: 0, needyMax: 1, crowd: 0, ajumma: 1, fish: 1, fakeTell: FAKE_TELL };
 
 // 화내는 단계 (대사 바꾸려면 여기만 수정)
 // 단계마다 대사 여러 개 중 승객별로 하나가 정해진다 (p.seed)
@@ -40,6 +53,8 @@ const ANGER = [
 const SIT_LINES = {
   ajumma: ['후훗~ 내 자리~ 💜', '젊은이, 한발 늦었네~', '아유~ 시원하다~', '자리 임자는 따로 있지~'],
   granny: ['아이고, 고마워요~', '복 받을 거야~', '다리가 살았네~'],
+  grandpa: ['허허, 고맙구먼', '어이구 살겠다', '젊은이 착하네'],
+  pregnant: ['감사합니다 ㅠㅠ', '와… 살았다', '정말 고마워요!'],
 };
 function say(p, text, sec = 3) { p.say = { text, t: sec }; }
 
@@ -231,7 +246,7 @@ JACKETS.sleeper = JACKETS.normal; JACKETS_F.sleeper = JACKETS_F.normal;
 const HAIRS_F = HAIRS.concat([0x6a4a2a, 0x8a5a2a]);
 function lookFor(type) {
   const t = TYPES[type];
-  const female = type === 'ajumma' || type === 'granny' || Math.random() < .45;
+  const female = type === 'ajumma' || type === 'granny' || type === 'pregnant' || (type !== 'grandpa' && Math.random() < .45);
   const L = { female, jacket: pick((female ? JACKETS_F : JACKETS)[type] || [t.c]), skin: pick(SKINS), hair: pick(female ? HAIRS_F : HAIRS), pants: pick(PANTS), shirt: pick([0xf4f4f4, 0xe9e9e6, 0xcfe0f0, 0xf0e2d0]),
     shoes: pick([0x1a1a1a, 0x3a2a20, 0xdddddd]), scale: .9 + Math.random() * .12, sx: 1, sz: 1, hairStyle: 'short', hairLine: .5 + Math.random() * .22, pack: null };
   if (female) { L.scale = .86 + Math.random() * .08; L.sx = .88; L.sz = .93; L.hairStyle = pick(['long', 'long', 'bob', 'pony']); L.hairLine = .42 + Math.random() * .12; } // 어깨·몸통을 좁게
@@ -240,6 +255,8 @@ function lookFor(type) {
   if (type === 'student') { L.pants = pick([0x2c4a7a, 0x24262c, 0x5a5a5a, 0x7a6a50]); L.shirt = pick([0xd94a4a, 0xf0c542, 0x6bbf59, 0xffffff]); L.scale *= .97; if (Math.random() < .75) L.pack = pick([0x222222, 0xb23a3a, 0x2f6f4f, 0x3a5fa8, 0xd4a020]); }
   if (type === 'ajumma') { L.jacket = t.c; L.hairStyle = 'perm'; L.hair = 0x3a2418; L.scale = .88; L.shirt = 0xf0d9e8; }
   if (type === 'granny') { L.jacket = t.c; L.hairStyle = 'bun'; L.hair = 0xd9d9d9; L.scale = .83; L.shirt = 0xe8dfd0; L.pants = 0x4a4540; }
+  if (type === 'grandpa') { L.jacket = pick([0x6b6458, 0x55504a, 0x4a5560]); L.hair = 0xcfcfcf; L.hairLine = .78; L.scale = .86; L.shirt = 0xe8e2d4; L.pants = 0x3e3a36; }
+  if (type === 'pregnant') { L.jacket = pick([0xe58fb0, 0xf0b6c8, 0xd9a0c0]); L.belly = true; L.hairStyle = pick(['long', 'bob']); L.shirt = 0xfff0f5; }
   return L;
 }
 
@@ -349,6 +366,10 @@ function buildFigure(look) {
   addJacket(model, look);
   const face = addHead(model, look);
   if (look.pack) addPack(model, look);
+  if (look.belly) { // 임산부: 재킷 앞으로 둥근 배
+    const tb = BASE.jacket.torso, c = tb.getCenter(new THREE.Vector3()), s = tb.getSize(new THREE.Vector3());
+    ball(model, 'spine_02', new THREE.Vector3(c.x, tb.min.y + s.y * .12, tb.max.z - .02), s.x * .36, s.y * .34, .15, lambert(look.jacket));
+  }
   const headBone = model.getObjectByName('Head');
   headBone.scale.setScalar(HEAD_SCALE);                       // 머리를 조금 키워 표정이 멀리서도 보이게
   return { model, face, headBone };
@@ -488,24 +509,30 @@ function onArrive(station, playerX) {
   const xfer = !!TRANSFER[station];
   for (const p of P.slice()) if (p.state === 'board' && !p.seat && --p.rides <= 0) { p.state = 'leave'; p.target = null; p.bub.set(''); } // 자리 못 얻고 서 있던 승객도 내림
   for (const p of P.slice()) if (p.state === 'seated' && (p.stops <= 1 || (xfer && p.stops <= 3 && Math.random() < .5))) { standP(p); p.state = 'leave'; p.bub.set(p.type === 'sleeper' ? '어?! 여기 어디야!!' : ''); p.rush = p.type === 'sleeper'; }
-  const n = xfer ? 4 + Math.floor(Math.random() * 3) : 1 + Math.floor(Math.random() * 2);
+  const n = (xfer ? 4 + Math.floor(Math.random() * 3) : 1 + Math.floor(Math.random() * 2)) + DIFF.crowd;
   for (let i = 0; i < n; i++) {
     const k = Math.random() < .12 ? 'sleeper' : ['worker', 'student', 'normal', 'college'][Math.floor(Math.random() * 4)];
     const p = mkP(k, Math.random() < .5 ? -8.6 : 8.6, doorZ());   // 문으로 들어온다
     p.state = 'board'; p.delay = 1 + Math.random() * 1.5 + (xfer ? i * .5 : 0); p.rides = 2 + Math.floor(Math.random() * 3); p.wantDoor = Math.random() < .85;
   }
-  if (xfer) return `${TRANSFER[station]}역 환승! 사람이 몰려와요`;
-  if (station === 3 && !granny) {
-    granny = mkP('granny', 8.6, doorZ());
-    granny.state = 'stand';
-    return '할머니가 타셨습니다…';
+  // 노약자: 단계(DIFF)에 따라 역마다 확률로 탄다
+  let needyMsg = '';
+  const needyNow = P.filter(p => p.needy && p.state !== 'leave').length;
+  if (needyNow < DIFF.needyMax && Math.random() < DIFF.needy) {
+    const k = pick(NEEDY);
+    const p = mkP(k, Math.random() < .5 ? -8.6 : 8.6, doorZ());
+    p.needy = true; p.state = 'board'; p.delay = .8 + Math.random(); p.rides = 3 + Math.floor(Math.random() * 3); p.wantDoor = false;
+    granny = p;   // 예전 코드 호환: 가장 최근에 탄 노약자
+    needyMsg = `${TYPES[k].n} 승객이 탔어요…`;
   }
+  if (xfer) return `${TRANSFER[station]}역 환승! 사람이 몰려와요` + (needyMsg ? ' · ' + needyMsg : '');
+  return needyMsg;
 }
 // 출발: 남은 정거장 줄이고, 학생은 낚시 여부 결정
 function onDepart() {
   for (const p of P) if (p.state === 'seated') {
     p.stops--;
-    p.fake = p.stops > 1 && Math.random() < (FISH[p.type] || 0);
+    p.fake = p.stops > 1 && Math.random() < (FISH[p.type] || 0) * DIFF.fish;
     p.fakeClue = null;
   }
 }
@@ -548,11 +575,11 @@ function updatePassengers(dt, player, phase, pt) {
       if (Math.abs(tx - pos.x) < .1 && Math.abs(p.exitZ - pos.z) < .15) rmP(p);
       continue;
     }
-    if (p.state === 'board') { p.delay -= dt; if (p.delay < 0) seekSeat(p, dt, 1); }
-    if (p === ajumma && p.state !== 'seated') seekSeat(p, dt, 1.5);
-    if (p === granny && p.state === 'stand') updateGranny(p, dt, player);
+    if (p.state === 'board') { p.delay -= dt; if (p.delay < 0) { if (p.needy) updateNeedy(p, dt, player); else seekSeat(p, dt, 1); } }
+    if (p === ajumma && p.state !== 'seated') seekSeat(p, dt, 1.5 * DIFF.ajumma);
     if (p.state !== 'seated') {
-      p.bub.set(p === granny && player.seat && Math.abs(p.g.position.x - player.x) < 3 ? '아이고 다리야…' : (p.state === 'board' && p.delay < 0 && p.wantDoor && p.target && Math.abs(p.target.x) > 5 ? '👀 문 앞 자리!' : ''));
+      const gl = GLARE_LINES[p.type];
+      p.bub.set(p.glare ? gl[(p.seed + Math.floor(performance.now() / 3200)) % gl.length] : (p.state === 'board' && p.delay < 0 && p.wantDoor && p.target && Math.abs(p.target.x) > 5 ? '👀 문 앞 자리!' : ''), p.glare ? '#ffe3ec' : '#fff');
       continue;
     }
     // 쳐다보기: 서 있고, 3m 안, 화면 가운데에 머리가 있으면
@@ -594,10 +621,11 @@ function animateP(p, dt, player) {
       p.g.rotation.y += Math.atan2(Math.sin(want - p.g.rotation.y), Math.cos(want - p.g.rotation.y)) * Math.min(1, dt * 10);
     } else {
       play(p, 'Idle_Loop');
-      const want = 0, k = Math.min(1, dt * 6);   // 멈추면 통로 쪽(+z)을 본다
+      // 멈추면 통로 쪽(+z)을 본다. 노려보는 중이면 앉아 있는 플레이어 쪽을 본다
+      const want = p.glare && player.seat ? Math.atan2(player.seat.x - p.g.position.x, player.seat.z - p.g.position.z) : 0, k = Math.min(1, dt * 6);
       p.g.rotation.y += Math.atan2(Math.sin(want - p.g.rotation.y), Math.cos(want - p.g.rotation.y)) * k;
     }
-    setFace(p, p.rush || (p === granny && player.seat && Math.abs(p.g.position.x - player.x) < 3) ? 'sigh' : 'neutral');
+    setFace(p, p.rush ? 'sigh' : p.glare ? (p.type === 'pregnant' ? 'sigh' : 'glare') : 'neutral');
   }
   p.mixer.update(dt);
 }
@@ -606,17 +634,23 @@ function animateP(p, dt, player) {
 function clueText(p) {
   const pool = CLUES[p.type]; if (!pool) return '';
   if (p.stops === 1) return p.clue || (p.clue = pick(pool));
-  if (p.fake) return p.fakeClue || (p.fakeClue = pick(pool) + (Math.random() < FAKE_TELL ? '…?' : ''));
+  if (p.fake) return p.fakeClue || (p.fakeClue = pick(pool) + (Math.random() < DIFF.fakeTell ? '…?' : ''));
   return '';
 }
 
-function updateGranny(p, dt, player) {
-  if (p.target) {
-    const dx = p.target.x - p.g.position.x;
-    p.g.position.x += Math.sign(dx) * Math.min(Math.abs(dx), 1.2 * dt);
-    if (Math.abs(dx) < .05) { const s = p.target; s.occ = null; sitP(p, s); p.stops = 99; }
-  } else {
-    const dx = player.x - .6 - p.g.position.x;
-    if (Math.abs(dx) > .1) p.g.position.x += Math.sign(dx) * .6 * dt;
+// 노약자: 빈자리가 있으면 그 자리로 가서 앉는다 (아무도 탓하지 않음).
+// 빈자리가 없고 플레이어가 앉아 있으면 플레이어 앞 통로에 와서 노려본다 (p.glare). 플레이어가 일어나면 p.resv 자리로 가서 앉음
+function updateNeedy(p, dt, player) {
+  const pos = p.g.position, step = (v, to, m) => v + Math.sign(to - v) * Math.min(Math.abs(to - v), m);
+  if (p.resv) {   // 양보받은 자리로
+    const s = p.resv; p.glare = false;
+    pos.x = step(pos.x, s.x, 1.2 * dt); pos.z = step(pos.z, s.z * .4, 1.2 * dt);
+    if (Math.abs(pos.x - s.x) < .05 && Math.abs(pos.z - s.z * .4) < .05) { p.resv = null; s.occ = null; sitP(p, s); }
+    return;
   }
+  if (seats.some(s => !s.occ) || !player.seat) { p.glare = false; seekSeat(p, dt, .9); return; }   // 빈자리가 있으면 그냥 거기 앉음
+  p.target = null; p.spot = null;
+  const side = p.seed % 2 ? .38 : -.38, tx = player.seat.x + side, tz = player.seat.z * .45;   // 내 무릎 앞 통로
+  pos.x = step(pos.x, tx, .9 * dt); pos.z = step(pos.z, tz, .9 * dt);
+  p.glare = Math.hypot(tx - pos.x, tz - pos.z) < .4;
 }

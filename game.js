@@ -5,12 +5,43 @@ const $ = i => document.getElementById(i);
 const STATIONS = ['신림', '봉천', '서울대입구', '낙성대', '사당', '방배', '서초', '교대', '강남'];
 const TIMING = { move: 9, brake: 2, stop: 4.5 }; // 초 단위, 밸런스 조절용
 
-let player, st, phase, pt, score, gauge, over;
+// ---- 단계 (물품보관함 한 칸 = 한 단계). 위로 갈수록 어려움 ----
+// goal: 강남 도착 때 필요한 점수, sitMax: 한 번에 앉아 있을 수 있는 초 (0 = 제한 없음, 넘으면 눈치 게이지가 참)
+// glare: 노약자가 내 앞에서 노려볼 때 초당 오르는 눈치, 나머지는 passengers.js DIFF 값 (needy, needyMax, crowd, ajumma, fish, fakeTell)
+const LEVELS = [
+  { n: '첫 출근',       d: '몸풀기. 빈자리를 찾아 앉아 보세요', goal: 150, sitMax: 0,  glare: 0,  needy: 0,   needyMax: 0, crowd: 0, ajumma: .8,  fish: .6 },
+  { n: '평범한 화요일', d: '가끔 노약자 승객이 타요',          goal: 200, sitMax: 0,  glare: 10, needy: .25, needyMax: 1, crowd: 0, ajumma: 1,   fish: .8 },
+  { n: '경로당 가는 길', d: '할머니·할아버지가 자주 타요',     goal: 250, sitMax: 0,  glare: 12, needy: .45, needyMax: 1, crowd: 0, ajumma: 1,   fish: 1 },
+  { n: '월요병',        d: '한 번에 45초 넘게 앉으면 눈치가 보여요', goal: 250, sitMax: 45, glare: 12, needy: .4, needyMax: 1, crowd: 0, ajumma: 1.1, fish: 1 },
+  { n: '비 오는 날',    d: '사람이 더 많이 타요',             goal: 280, sitMax: 40, glare: 14, needy: .5,  needyMax: 2, crowd: 1, ajumma: 1.1, fish: 1 },
+  { n: '환승 지옥',     d: '아줌마가 빨라지고 낚시가 늘어요', goal: 300, sitMax: 35, glare: 15, needy: .5,  needyMax: 2, crowd: 1, ajumma: 1.25, fish: 1.3 },
+  { n: '경로우대의 날', d: '노약자가 한꺼번에 타요',           goal: 300, sitMax: 30, glare: 17, needy: .7,  needyMax: 2, crowd: 1, ajumma: 1.2, fish: 1.2 },
+  { n: '아줌마 군단',   d: '보라색 아줌마가 엄청 빨라요',      goal: 320, sitMax: 30, glare: 17, needy: .6,  needyMax: 2, crowd: 1, ajumma: 1.5, fish: 1.2 },
+  { n: '장날',          d: '노약자 최대 3명, 사람도 많아요',   goal: 330, sitMax: 25, glare: 19, needy: .75, needyMax: 3, crowd: 2, ajumma: 1.35, fish: 1.3 },
+  { n: '낚시터',        d: '가짜 단서에 …? 표시가 거의 없어요', goal: 330, sitMax: 25, glare: 20, needy: .7, needyMax: 3, crowd: 1, ajumma: 1.35, fish: 1.8, fakeTell: .15 },
+  { n: '지옥철',        d: '20초만 앉아도 눈치가 보여요',      goal: 360, sitMax: 20, glare: 22, needy: .8,  needyMax: 3, crowd: 2, ajumma: 1.5, fish: 1.6, fakeTell: .2 },
+  { n: '전설의 출근러', d: '모든 게 최악. 15초 제한',          goal: 380, sitMax: 15, glare: 25, needy: .9,  needyMax: 4, crowd: 3, ajumma: 1.65, fish: 1.9, fakeTell: .1 },
+];
+const SAVE = 'subwayLevels'; // localStorage: { open: 열린 마지막 단계 번호, clear: [클리어한 단계들], best: {단계: 점수} }
+function loadSave() {
+  try { const v = JSON.parse(localStorage.getItem(SAVE)); if (v && typeof v.open === 'number') return { open: v.open, clear: v.clear || [], best: v.best || {} }; } catch (e) {}
+  return { open: 0, clear: [], best: {} };
+}
+function writeSave(v) { try { localStorage.setItem(SAVE, JSON.stringify(v)); } catch (e) {} }
+let save = loadSave(), lv = 0, LV = LEVELS[0];
+const who = p => TYPES[p.type].n.replace(/^\S+ /, ''); // '🤰 임산부' → '임산부'
+function applyLevel(i) {
+  lv = i; LV = LEVELS[i];
+  Object.assign(DIFF, { needy: LV.needy, needyMax: LV.needyMax, crowd: LV.crowd, ajumma: LV.ajumma, fish: LV.fish, fakeTell: LV.fakeTell ?? FAKE_TELL });
+  $('line').textContent = `${i + 1}단계`;
+}
+
+let player, st, phase, pt, score, gauge, over, sitT, warnT;
 
 function reset() {
   resetPassengers();
   player = { x: -2, z: 0, yaw: 0, seat: null, tx: 0 };
-  st = 0; phase = 'move'; pt = 0; score = 0; gauge = 0; over = false;
+  st = 0; phase = 'move'; pt = 0; score = 0; gauge = 0; over = false; sitT = 0; warnT = -9;
   updateStationText();
 }
 
@@ -18,8 +49,15 @@ function reset() {
 const keys = {};
 addEventListener('keydown', e => {
   keys[e.code] = 1;
-  if (!$('start').classList.contains('hide')) { // 시작 화면: Enter / Space로 시작
-    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); startIntro(); }
+  if (!$('start').classList.contains('hide')) { // 시작 화면: Enter / Space로 보관함(단계 선택)
+    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); openLockers(); }
+    return;
+  }
+  if (!$('lock').classList.contains('hide')) { // 보관함: 방향키로 고르고 Enter로 출발, Esc로 처음 화면
+    const mv = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 4, ArrowUp: -4 }[e.code];
+    if (mv) { e.preventDefault(); const j = pickLv + mv; if (j >= 0 && j < LEVELS.length) selectLocker(j); }
+    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); if (pickLv <= save.open) playLevel(pickLv); }
+    if (e.code === 'Escape') { $('lock').classList.add('hide'); $('start').classList.remove('hide'); }
     return;
   }
   if ((e.code === 'KeyE' || e.code === 'Space') && !over) { e.preventDefault(); act(); }
@@ -55,8 +93,11 @@ function act() {
   if (intro) { introBoard(); return; }
   if (player.seat) {
     const s = player.seat; s.occ = null; player.seat = null; player.z = Math.sign(s.z) * .9; player.yaw = s.z > 0 ? 0 : Math.PI;
-    if (granny && granny.state === 'stand' && Math.abs(granny.g.position.x - s.x) < 3) {
-      granny.target = s; s.occ = 'res'; score += 300; msg('할머니께 양보! +300');
+    // 내 앞에서 노려보던 노약자가 있으면 그분께 자리 양보
+    const n = P.find(p => p.glare && !p.resv && Math.abs(p.g.position.x - s.x) < 1.5);
+    if (n) {
+      n.resv = s; n.glare = false; n.rides = 99; s.occ = 'res'; score += 300;
+      msg(`${who(n)}께 양보! +300`);
     }
     return;
   }
@@ -73,21 +114,30 @@ function updateStationText() {
 }
 
 // 결과 화면 (칭호는 여기에 추가)
+// win: 이 단계를 클리어했는지. 클리어하면 다음 보관함(단계)이 열린다
 function end(win, why) {
-  over = true;
-  $('et').textContent = win ? '강남 도착!' : '게임 오버';
-  let best = 0;
-  try {
-    best = +localStorage.getItem('subwayBest') || 0;
-    if (win && score > best) { best = Math.round(score); localStorage.setItem('subwayBest', best); }
-  } catch (e) {}
-  $('ed').textContent = (why ? why + ' ' : '') + `점수 ${Math.round(score)}점 · 최고 기록 ${best}점`;
+  over = true; save = loadSave(); // 저장된 기록을 다시 읽고 나서 갱신
+  const sc = Math.round(score), first = win && !save.clear.includes(lv);
+  if (win) {
+    if (first) save.clear.push(lv);
+    if (lv + 1 < LEVELS.length && save.open < lv + 1) save.open = lv + 1;
+  }
+  if (sc > (save.best[lv] || 0) && win) save.best[lv] = sc;
+  writeSave(save);
+  $('et').textContent = win ? `${lv + 1}단계 클리어!` : '게임 오버';
+  const unlocked = win && first && lv + 1 < LEVELS.length ? ` 🔓 ${lv + 2}번 보관함이 열렸어요!` : '';
+  $('ed').textContent = (why ? why + ' ' : '') + `점수 ${sc}점 (목표 ${LV.goal}점) · 최고 ${save.best[lv] || 0}점.` + unlocked;
+  $('next').classList.toggle('hide', !(win && lv + 1 < LEVELS.length));
   $('end').classList.remove('hide');
 }
 
 function arrive() {
   st++; updateStationText(); msg(`이번 역은 ${STATIONS[st]}입니다`);
-  if (st >= STATIONS.length - 1) { end(!!player.seat || score > 0, player.seat ? '앉아서 출근 성공!' : '결국 서서 왔네요…'); return; }
+  if (st >= STATIONS.length - 1) {
+    const ok = score >= LV.goal;
+    end(ok, ok ? (player.seat ? '앉아서 출근 성공!' : '강남 도착!') : `점수가 모자라요… (목표 ${LV.goal}점)`);
+    return;
+  }
   const m = onArrive(st, player.x);
   if (m) msg(m);
 }
@@ -99,7 +149,7 @@ function startIntro() {
   intro = { x: -3, z: -6.5, path: null, inside: false, close: 0 };
   player.yaw = Math.PI; // 열차 쪽을 봄
   $('st').textContent = '신림역 승강장 · 열린 문으로 타세요';
-  banner('신림역', '열린 문으로 열차에 타세요  ·  W A S D 걷기  ·  E 타기', 3600);
+  banner(LV.n, `${lv + 1}단계 · 신림역에서 열린 문으로 타세요  ·  W A S D 걷기  ·  E 타기`, 3600);
 }
 // 문 안으로 걸어 들어가기. door를 안 주면(E키) 가까운 열린 문으로 감
 function introBoard(door) {
@@ -133,7 +183,7 @@ function updateIntro(dt) {
       player.x = Math.max(-9.5, Math.min(9.5, it.x)); player.z = 0; player.seat = null;
       phase = 'move'; pt = 0;
       updateStationText();
-      banner('출발!', '내릴 사람을 찾아서 강남까지 앉아서 가 보세요', 2600);
+      banner('출발!', `강남까지 ${LV.goal}점을 모으세요${LV.sitMax ? ` · 한 번에 ${LV.sitMax}초까지만 앉기` : ''}`, 2800);
       return;
     }
   } else { // 자유롭게 걷기: W/S 앞뒤, A/D 옆, 마우스·←→ 둘러보기
@@ -162,7 +212,7 @@ function loop(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; T += dt;
   requestAnimationFrame(loop);
   resizeIfNeeded();
-  const started = $('start').classList.contains('hide');
+  const started = $('start').classList.contains('hide') && $('lock').classList.contains('hide');
   if (!started) { // 시작 화면 뒤: 승강장에서 열차를 보여줌
     updateWorld(dt, 0, 1);
     updateTitleCamera(T);
@@ -201,22 +251,89 @@ function loop(now) {
   const { maxAnger, exploded } = updatePassengers(dt, player, phase, pt);
   if (exploded) end(false, `${TYPES[exploded.type].n}: "왜 쳐다봐요?!" 💥`);
 
-  // 할머니 시선 게이지
-  const grannyNear = granny && granny.state === 'stand' && player.seat && Math.abs(granny.g.position.x - player.x) < 3;
-  gauge = Math.max(0, Math.min(100, gauge + (grannyNear ? 14 : -8) * dt));
-  if (gauge >= 100 && !over) end(false, '할머니 앞에서 버티다가 칸 전체가 적이 됐어요.');
+  // 눈치 게이지: 노약자가 내 앞에서 노려보거나, 한 번에 너무 오래 앉아 있으면 찬다
+  const glarer = player.seat && P.find(p => p.glare);
+  if (player.seat) sitT += dt; else sitT = Math.max(0, sitT - dt * 1.5); // 서 있으면 앉은 시간이 천천히 풀림
+  const tooLong = LV.sitMax && player.seat && sitT > LV.sitMax;
+  if (tooLong && T - warnT > 4) { msg('너무 오래 앉아 있어요! 주변 시선이 따가워요…'); warnT = T; }
+  if (glarer && T - warnT > 4) { msg(`${who(glarer)}가 노려보고 있어요… (E로 양보)`); warnT = T; }
+  const up = (glarer ? LV.glare : 0) + (tooLong ? 15 : 0);
+  gauge = Math.max(0, Math.min(100, gauge + (up || -8) * dt));
+  if (gauge >= 100 && !over) end(false, glarer ? `${who(glarer)} 앞에서 버티다가 칸 전체가 적이 됐어요.` : '자리를 너무 오래 차지해서 칸 전체가 적이 됐어요.');
+  // 앉은 시간 표시 (제한이 있는 단계만)
+  $('sitT').classList.toggle('hide', !LV.sitMax);
+  if (LV.sitMax) {
+    const left = Math.ceil(LV.sitMax - sitT);
+    $('sitT').textContent = left > 0 ? `🪑 ${left}초` : '🪑 눈치!';
+    $('sitT').classList.toggle('warn', left <= 5);
+  }
 
   // HUD
   const shown = Math.max(maxAnger, gauge);
   $('gf').style.width = shown + '%';
   $('gf').style.background = shown > 75 ? '#ff4d4d' : shown > 50 ? '#ff9f1a' : '#ffd400';
   if (player.seat) score += 10 * dt;
-  $('score').textContent = Math.round(score) + '점';
+  $('score').textContent = `${Math.round(score)} / ${LV.goal}점`;
   $('sit').textContent = player.seat ? '일어나기 (E)' : '앉기 (E)';
   R.render(S, C);
 }
 
 reset();
 requestAnimationFrame(loop);
-$('go').onclick = () => startIntro();
-$('again').onclick = () => { $('end').classList.add('hide'); reset(); msg('다시 출발!'); };
+// ---- 단계 선택: 지하철 물품보관함. 잠긴 칸은 자물쇠, 클리어하면 다음 칸이 열림 ----
+let pickLv = 0;
+function openLockers() {
+  save = loadSave();
+  $('start').classList.add('hide'); $('end').classList.add('hide'); $('lock').classList.remove('hide');
+  const cab = $('cab'); cab.innerHTML = '';
+  LEVELS.forEach((L, i) => {
+    const locked = i > save.open, clear = save.clear.includes(i);
+    const b = document.createElement('button');
+    b.className = 'lk' + (locked ? ' locked' : '') + (clear ? ' clear' : '');
+    b.innerHTML = `<div class="inside"><b>${i + 1}단계</b><span>${L.n}</span><i>🎫</i></div>
+      <div class="door"><div class="num">${String(i + 1).padStart(2, '0')}</div>
+      <div class="lcd">${locked ? '사용중' : clear ? '★ 클리어' : '비어있음'}</div>
+      <div class="vent"></div><div class="key">${locked ? '🔒' : '<em></em>'}</div>
+      <div class="dname">${locked ? '? ? ?' : L.n}</div></div>`;
+    b.onclick = () => locked ? lockedShake(b, i) : (pickLv === i && b.classList.contains('sel') ? playLevel(i) : selectLocker(i));
+    cab.append(b);
+  });
+  selectLocker(Math.min(save.open, LEVELS.length - 1));
+}
+function lockedShake(b, i) {
+  b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake');
+  selectLocker(i);
+}
+function selectLocker(i) {
+  pickLv = i;
+  const L = LEVELS[i], locked = i > save.open;
+  [...$('cab').children].forEach((b, j) => b.classList.toggle('sel', j === i && !locked));
+  [...$('cab').children].forEach((b, j) => b.classList.toggle('focus', j === i));
+  const rules = [
+    `🎯 목표 ${L.goal}점 (앉아 있으면 초당 10점)`,
+    L.sitMax ? `🪑 한 번에 ${L.sitMax}초까지만 앉기 (넘으면 눈치↑)` : '🪑 앉는 시간 제한 없음',
+    L.needy ? `👵 노약자 탑승 ${['드묾', '가끔', '자주', '아주 자주'][Math.min(3, Math.floor(L.needy * 4))]} · 최대 ${L.needyMax}명` : '👵 노약자 없음',
+    L.ajumma > 1.2 ? '💜 아줌마가 빨라요' : '💜 아줌마 보통',
+  ];
+  $('lnum').textContent = `${String(i + 1).padStart(2, '0')}번 보관함`;
+  $('lname').textContent = locked ? '잠겨 있어요' : L.n;
+  $('ldesc').textContent = locked ? `${i}단계를 클리어하면 열려요` : L.d;
+  $('lrules').innerHTML = locked ? '' : rules.map(r => `<li>${r}</li>`).join('');
+  $('lbest').textContent = !locked && save.best[i] ? `최고 기록 ${save.best[i]}점` : '';
+  $('lgo').disabled = locked;
+  $('lgo').textContent = locked ? '🔒 잠김' : '이 단계로 출근 ▶';
+}
+function playLevel(i) {
+  applyLevel(i);
+  $('lock').classList.add('hide'); $('end').classList.add('hide');
+  reset();
+  startIntro();
+}
+
+applyLevel(Math.min(save.open, LEVELS.length - 1));
+$('go').onclick = () => openLockers();
+$('lgo').onclick = () => playLevel(pickLv);
+$('lback').onclick = () => { $('lock').classList.add('hide'); $('start').classList.remove('hide'); };
+$('again').onclick = () => playLevel(lv);
+$('next').onclick = () => playLevel(lv + 1);
+$('tolock').onclick = () => openLockers();
