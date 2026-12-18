@@ -142,6 +142,10 @@ function updateIntro(dt) {
       const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), sp = 2.8 * dt;
       const door = walkStation(it, (-sy * f + cy * r) * sp, (-cy * f - sy * r) * sp);
       if (door !== null) introBoard(door);
+      if (it.blocked && T - (it.warned || -9) > 2.5) { // 계단·엘리베이터로는 못 나감
+        msg(it.blocked === 'stair' ? '지금은 출근길! 나가지 말고 열차를 타세요 🚇' : '엘리베이터 점검 중이에요');
+        it.warned = T;
+      }
       moving = true;
     }
   }

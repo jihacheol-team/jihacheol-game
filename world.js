@@ -625,12 +625,198 @@ const psdLeaves = [];
 const PILLAR_X = [-30, -18, -6, 6, 18, 30];
 const psdDoors = [-35.4, -30.6, -13.4, -8.6, 8.6, 13.4, 30.6, 35.4]; // 열차 각 칸 문 위치에 맞춤
 
+// ---- 승강장 시설: 계단·에스컬레이터, 엘리베이터, 매달린 표지판, 자판기 등 ----
+// 걷기 막힘 영역 (|z| 기준): [x0, x1, z0, z1, 이름]
+const OBST = { 1: [], '-1': [] };
+const STAIR = { 1: [-30, -19], '-1': [19, 30] }; // 계단·에스컬레이터 x 범위 (양쪽 승강장이 엇갈리게)
+const ELEV = { 1: 11.5, '-1': -11.5 };           // 엘리베이터 x
+const RISER = .17, TREAD = .32, NSTEP = 20, LAND = 1.8; // 계단 한 칸 높이·깊이, 칸 수, 위 층계참 길이
+const UP = RISER * NSTEP;                        // 계단 꼭대기 높이 (3.4)
+function inZone(x, s) { // 계단·엘리베이터 자리에 다른 걸 놓지 않기
+  const [x0, x1] = STAIR[s];
+  return (x > x0 - 1 && x < x1 + 1) || Math.abs(x - ELEV[s]) < 1.4;
+}
+function extrudePoly(pts, depth, m, z, p = ST) { // 다각형 판 (xy), 두께 depth, z = 가운데
+  const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+  const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false });
+  g.translate(0, 0, z - depth / 2);
+  const o = new THREE.Mesh(g, m); p.add(o); return o;
+}
+const ceilTex = ctex(128, 128, (g, w, h) => { // 알루미늄 띠 천장
+  g.fillStyle = '#c3c7cb'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 16) { g.fillStyle = '#7d8287'; g.fillRect(0, y, w, 3); g.fillStyle = '#e1e4e7'; g.fillRect(0, y + 3, w, 2); }
+}, 80, 4);
+const stepTex = graniteTex.clone(); stepTex.needsUpdate = true; stepTex.repeat.set(1, 1);
+const stepMat = lam(0xffffff, stepTex), nosingMat = lam(0xe8b400);
+const escTex = ctex(64, 64, (g, w, h) => { // 에스컬레이터 발판 홈
+  g.fillStyle = '#3a3d40'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#7a7f84'; for (let x = 2; x < w; x += 6) g.fillRect(x, 0, 2, h);
+}, 4, 1);
+const escMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: escTex, metalness: .6, roughness: .45, envMap: ENV });
+const railMat = lam(0x161718);
+const concourse = basic(0xffffff, ctex(512, 256, (g, w, h) => { // 계단 위로 보이는 대합실
+  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#f4f6f8'); gr.addColorStop(1, '#c9cdd1');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#ffffff'; for (let x = 30; x < w; x += 110) g.fillRect(x, 14, 70, 8);
+  g.fillStyle = '#2b2c2e'; g.fillRect(150, 52, 212, 46);
+  g.fillStyle = '#ffd200'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, '나가는 곳  Exit  1 · 2', 256, 76, 196, 26);
+  g.fillStyle = '#8d9398'; for (let x = 70; x < w - 60; x += 80) { g.fillRect(x, 160, 14, 70); g.fillRect(x + 14, 175, 40, 10); } // 개찰구
+  g.fillStyle = '#00a84d'; g.fillRect(0, 232, w, 6);
+}));
+const elevSign = basic(0xffffff, ctex(256, 64, (g, w, h) => {
+  g.fillStyle = '#1f4fa3'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  fit(g, '엘리베이터  Elevator', w / 2, h / 2 + 2, w - 20, 30);
+}));
+const dirSign = basic(0xffffff, ctex(512, 110, (g, w, h) => {
+  g.fillStyle = '#2b2c2e'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#00a84d'; g.beginPath(); g.arc(50, 55, 30, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, '2', 50, 58, 40, 40);
+  g.textAlign = 'left'; fit(g, '강남 · 교대 방면', 100, 42, 300, 36); g.fillStyle = '#bbb'; fit(g, 'to Gangnam', 100, 82, 300, 24, '600');
+  g.fillStyle = '#fff'; poly(g, [[w - 80, 30], [w - 34, 55], [w - 80, 80]]);
+}));
+const lcdMat = basic(0xffffff, ctex(512, 160, (g, w, h) => { // 열차 운행 정보 화면
+  g.fillStyle = '#0b1830'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#00a84d'; g.fillRect(0, 0, w, 34);
+  g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle'; fit(g, '열차 운행 정보', 14, 18, 250, 22);
+  g.textAlign = 'right'; fit(g, '08:12', w - 14, 18, 120, 22);
+  g.textAlign = 'left';
+  g.fillStyle = '#ffd200'; fit(g, '이번 열차', 18, 66, 120, 26); fit(g, '다음 열차', 18, 118, 120, 26);
+  g.fillStyle = '#fff'; fit(g, '강남 행', 160, 66, 150, 30); fit(g, '강남 행', 160, 118, 150, 30);
+  g.fillStyle = '#7fe3a6'; fit(g, '당역 도착', 330, 66, 170, 30); g.fillStyle = '#ddd'; fit(g, '4분 후', 330, 118, 170, 30);
+}));
+const subwayMap = basic(0xffffff, ctex(512, 226, (g, w, h) => { // 노선도 (가상의 단순한 그림)
+  g.fillStyle = '#fbfbf8'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#222'; g.textAlign = 'left'; g.textBaseline = 'middle'; fit(g, '수도권 전철 노선도', 14, 18, 300, 20);
+  const line = (c, pts, lw = 6) => { g.strokeStyle = c; g.lineWidth = lw; g.lineJoin = 'round'; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
+  line('#0052a4', [[20, 120], [180, 110], [330, 70], [500, 60]]);
+  line('#ef7c1c', [[120, 220], [200, 150], [300, 110], [380, 30]]);
+  line('#00a5de', [[60, 40], [200, 90], [260, 160], [330, 215]]);
+  line('#996cac', [[20, 170], [180, 175], [350, 150], [500, 140]]);
+  g.strokeStyle = '#00a84d'; g.lineWidth = 8; g.beginPath(); g.ellipse(256, 125, 150, 72, 0, 0, 7); g.stroke();
+  g.fillStyle = '#fff'; g.strokeStyle = '#333'; g.lineWidth = 2;
+  for (let i = 0; i < 18; i++) { const t = i / 18 * Math.PI * 2; g.beginPath(); g.arc(256 + Math.cos(t) * 150, 125 + Math.sin(t) * 72, 4, 0, 7); g.fill(); g.stroke(); }
+}));
+const vendTex = ctex(256, 460, (g, w, h) => { // 음료 자판기 앞면
+  g.fillStyle = '#e8ecef'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#d62b2b'; g.fillRect(0, 0, w, 54); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, '시원한 음료', w / 2, 28, w - 20, 30);
+  g.fillStyle = '#1b1d20'; g.fillRect(14, 64, w - 28, 250);
+  const cols = ['#e63946', '#2a9d8f', '#f4a261', '#457b9d', '#ffd166', '#8ecae6', '#06d6a0'];
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) {
+    g.fillStyle = cols[(r * 3 + c) % cols.length]; g.fillRect(24 + c * 36, 76 + r * 60, 20, 40);
+    g.fillStyle = '#ffffff55'; g.fillRect(27 + c * 36, 80 + r * 60, 4, 30);
+    g.fillStyle = '#ff5a3c'; g.fillRect(26 + c * 36, 120 + r * 60, 16, 6);
+  }
+  g.fillStyle = '#c5ccd2'; g.fillRect(30, 330, 120, 40); g.fillStyle = '#1b1d20'; g.fillRect(180, 330, 50, 70); g.fillRect(190, 345, 30, 6);
+  g.fillStyle = '#2b2e31'; g.fillRect(40, 395, 176, 50);
+});
+const vendMat = lam(0xffffff, vendTex), vendSide = lam(0xd62b2b);
+const queueTex = ctex(64, 160, (g, w, h) => { // 바닥 줄서기 화살표
+  g.fillStyle = '#00a84d';
+  for (let y = 10; y < h; y += 50) poly(g, [[10, y + 30], [32, y], [54, y + 30], [44, y + 30], [32, y + 14], [20, y + 30]]);
+});
+const queueMat = new THREE.MeshBasicMaterial({ map: queueTex, transparent: true, depthWrite: false });
+const guideTex = ctex(64, 64, (g, w, h) => { // 선형 점자블록 (방향 안내)
+  g.fillStyle = '#f2c200'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#d4a700'; for (const y of [10, 26, 42]) g.fillRect(0, y, w, 8);
+}, 80 / .3, 1);
+const guideMat = lam(0xffffff, guideTex);
+const doorNoMat = {};
+function floorLabel(txt) { // 바닥 문 번호 스티커
+  if (doorNoMat[txt]) return doorNoMat[txt];
+  const t = ctex(128, 64, (g, w, h) => {
+    g.fillStyle = '#ffd200'; g.fillRect(4, 4, w - 8, h - 8);
+    g.fillStyle = '#1b1d20'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, txt, w / 2, h / 2 + 2, w - 20, 40);
+  });
+  return doorNoMat[txt] = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false });
+}
+function hang(w, h, m, x, y, z, axis, p = ST) { // 천장에 매다는 양면 표지판. axis 'x' = x 방향을 봄
+  const ax = axis === 'x', d = .03;
+  bx(ax ? .05 : w + .06, h + .06, ax ? w + .06 : .05, M.dark, x, y, z, p);
+  pl(w, h, m, x + (ax ? d : 0), y, z + (ax ? 0 : d), ax ? 'px' : 'pz', p);
+  pl(w, h, m, x - (ax ? d : 0), y, z - (ax ? 0 : d), ax ? 'nx' : 'nz', p);
+  for (const o of [-1, 1]) cyl(.012, 3.6 - y - h / 2, M.steel, x + (ax ? 0 : o * w * .4), (3.6 + y + h / 2) / 2, z + (ax ? o * w * .4 : 0), 'y', p, 6);
+}
+
+// 계단 + 에스컬레이터. d = 올라가는 방향(±x). 돌려주는 값 = 천장이 뚫린 x 범위
+function stairs(s) {
+  const [x0, x1] = STAIR[s], d = s < 0 ? 1 : -1;
+  const xb = d > 0 ? x0 + 1.2 : x1 - 1.2;               // 첫 계단 위치
+  const X = t => xb + d * t, run = NSTEP * TREAD, xe = X(run + LAND);
+  const zs = 7.725, ws = 1.45, ze = 6.45, we = 1.0;   // 계단·에스컬레이터 가운데 |z|와 폭
+  for (let i = 0; i < NSTEP; i++) {
+    const h = (i + 1) * RISER, x = X((i + .5) * TREAD);
+    bx(TREAD, h, ws, stepMat, x, h / 2, zs * s, ST);
+    bx(.05, .012, ws, nosingMat, X(i * TREAD + .03), h + .006, zs * s, ST);
+    bx(TREAD, h, we, escMat, x, h / 2, ze * s, ST);
+    bx(.025, .008, we, nosingMat, X(i * TREAD + .02), h + .004, ze * s, ST);
+  }
+  bx(LAND, UP, ws + we + .1, stepMat, X(run + LAND / 2), UP / 2, (zs + ze) / 2 * s, ST); // 위 층계참
+  pl(1.2, we, M.brushed, X(-.6), .006, ze * s, 'up', ST);                               // 에스컬레이터 발판 덮개
+  // 에스컬레이터 옆 몸체 (승강장 쪽) + 유리 난간 2줄 + 검은 손잡이
+  extrudePoly([[X(-1.3), 0], [X(-1.3), .15], [X(0), .15], [X(run), UP + .15], [xe, UP + .15], [xe, 0]], .06, M.brushed, 5.92 * s);
+  for (const zz of [5.95, 6.96]) {
+    extrudePoly([[X(-1.1), .15], [X(0), .15], [X(run), UP + .15], [X(run + 1), UP + .15], [X(run + 1), UP + 1.05], [X(run), UP + 1.05], [X(0), 1.05], [X(-1.1), 1.05]], .015, M.glass, zz * s);
+    tube([[X(-1.2), .95, zz * s], [X(-1.1), 1.08, zz * s], [X(0), 1.08, zz * s], [X(run), UP + 1.08, zz * s], [X(run + 1), UP + 1.08, zz * s], [X(run + 1.1), UP + .95, zz * s]], .035, railMat, false, ST, 80);
+  }
+  // 벽 쪽 계단 손잡이
+  tube([[X(-.3), .9, 8.38 * s], [X(0), .9, 8.38 * s], [X(run), UP + .9, 8.38 * s], [X(run + LAND - .3), UP + .9, 8.38 * s]], .022, M.steel, false, ST, 60);
+  for (let t = 0; t <= run; t += 1.6) cyl(.012, .1, M.steel, X(t), t * RISER / TREAD + .85, 8.43 * s, 'z', ST, 6);
+  // 천장 뚫린 곳: 비스듬한 천장(소핏), 위쪽 벽, 꼭대기 대합실
+  const ts = (3.6 - 2.5) * TREAD / RISER, slope = Math.atan(RISER / TREAD);
+  const sof = new THREE.Mesh(new THREE.PlaneGeometry(Math.hypot(run - ts, UP + 2.5 - 3.6), 2.6), stCeil);
+  sof.position.set(X((ts + run) / 2), (3.6 + UP + 2.5) / 2, 7.2 * s);
+  sof.rotation.set(Math.PI / 2, 0, 0); sof.rotateOnWorldAxis(new THREE.Vector3(0, 0, 1), d * slope); ST.add(sof);
+  pl(LAND, 2.6, stCeil, X(run + LAND / 2), UP + 2.5, 7.2 * s, 'down', ST);
+  const xs = X(ts), lo = Math.min(xs, xe), hi = Math.max(xs, xe);
+  pl(hi - lo, 2.6, wallMat, (lo + hi) / 2, 3.6 + 1.3, 8.5 * s, wallFace(s), ST);
+  pl(hi - lo, 2.6, stBulk, (lo + hi) / 2, 3.6 + 1.3, 5.9 * s, wallFace(-s), ST);
+  pl(2.6, 2.5, concourse, xe, UP + 1.25, 7.2 * s, d > 0 ? 'nx' : 'px', ST);
+  // 안내: 매달린 '나가는 곳' + 에스컬레이터 입구 화살표
+  hang(2.2, .47, exitMat, X(-2.2), 2.7, 7.0 * s, 'x');
+  const arrow = basic(0xffffff, ctex(64, 64, (g, w, h) => { g.fillStyle = '#00a84d'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; poly(g, [[32, 10], [54, 36], [40, 36], [40, 54], [24, 54], [24, 36], [10, 36]]); }));
+  pl(.4, .4, arrow, X(-1.34), .8, 6.45 * s, d > 0 ? 'nx' : 'px', ST);
+  OBST[s].push([Math.min(X(-1.3), xe) - .2, Math.max(X(-1.3), xe) + .2, 5.85, 9, 'stair']);
+  return [lo, hi];
+}
+
+function elevator(s) {
+  const ex = ELEV[s], zf = 6.6, zb = 8.45, zm = (zf + zb) / 2, f = wallFace(s);
+  for (const o of [-1, 1]) for (const zz of [zf, zb]) bx(.08, 3.6, .08, M.steel, ex + o, 1.8, zz * s, ST);
+  for (const o of [-1, 1]) pl(zb - zf, 3.6, M.glass, ex + o, 1.8, zm * s, 'px', ST);
+  pl(.55, 3.6, M.glass, ex - .72, 1.8, zf * s, f, ST); pl(.55, 3.6, M.glass, ex + .72, 1.8, zf * s, f, ST);
+  pl(.9, 1.4, M.glass, ex, 2.9, zf * s, f, ST);
+  bx(1.7, 2.4, 1.5, M.brushed, ex, 1.25, zm * s, ST);                         // 엘리베이터 칸
+  bx(1.5, .02, 1.3, M.led, ex, 2.44, zm * s, ST);
+  for (const o of [-1, 1]) bx(.44, 2.1, .04, M.steel, ex + o * .22, 1.05, (zf - .05) * s, ST); // 문
+  bx(.012, 2.1, .045, M.rubber, ex, 1.05, (zf - .05) * s, ST);
+  bx(1.0, .26, .04, M.dark, ex, 2.35, (zf - .05) * s, ST);
+  pl(.94, .22, elevSign, ex, 2.35, (zf - .075) * s, f, ST);
+  bx(.14, .3, .04, M.steel, ex + .75, 1.1, (zf - .06) * s, ST);                // 호출 버튼
+  for (const y of [1.14, 1.04]) cyl(.025, .02, basic(0x7fe3a6), ex + .75, y, (zf - .085) * s, 'z', ST);
+  OBST[s].push([ex - 1.15, ex + 1.15, zf - .15, 9, 'elev']);
+}
+
 for (const s of [-1, 1]) {
   const f = wallFace(s), zc = 5.45 * s;
   pl(SL * 2, 6.1, floorMat, 0, 0, zc, 'up', ST);
   pl(SL * 2, .3, tactMat, 0, .004, 2.85 * s, 'up', ST);
-  pl(SL * 2, 6.1, stCeil, 0, 3.6, zc, 'down', ST);
-  for (let x = -SL + 2; x < SL; x += 4) for (const zz of [3.9, 7]) bx(3, .04, .22, stLight, x, 3.57, zz * s, ST);
+  pl(SL * 2, .3, guideMat, 0, .004, 4.4 * s, 'up', ST); // 방향 안내 점자블록
+  // 계단·엘리베이터 (계단 위쪽은 천장을 비움)
+  const [oLo, oHi] = stairs(s);
+  elevator(s);
+  const ceilMat = new THREE.MeshLambertMaterial({ map: ceilTex, emissive: 0x2e3134 });
+  pl(SL * 2, 3.48, ceilMat, 0, 3.6, 4.16 * s, 'down', ST);
+  for (const [a, b] of [[-SL, oLo], [oHi, SL]]) pl(b - a, 2.6, ceilMat, (a + b) / 2, 3.6, 7.2 * s, 'down', ST);
+  for (let x = -SL + 2; x < SL; x += 4) for (const zz of [3.9, 7]) {
+    if (zz === 7 && x + 1.5 > oLo && x - 1.5 < oHi) continue;
+    bx(3, .05, .26, M.brushed, x, 3.58, zz * s, ST);
+    bx(2.9, .04, .2, stLight, x, 3.56, zz * s, ST);
+  }
+  for (let x = -36; x <= 36; x += 12) { // CCTV, 스피커
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(.08, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.rubber);
+    dome.rotation.x = Math.PI; dome.position.set(x + 2, 3.6, 3.3 * s); ST.add(dome);
+    rbox(.3, .18, .18, .04, lam(0xe6e8ea), x - 2, 3.5, 5.0 * s, ST);
+  }
   // 뒷벽: 타일, 2호선 초록 띠, 걸레받이
   pl(SL * 2, 3.6, wallMat, 0, 1.8, 8.5 * s, f, ST);
   pl(SL * 2, .14, basic(0x00a84d), 0, 2.62, 8.48 * s, f, ST);
@@ -661,32 +847,48 @@ for (const s of [-1, 1]) {
       const g = leaf(ST, .74, 2.08, 0, f, false);
       g.position.set(d + o * .37, 0, 2.58 * s);
       if (Math.abs(d) === 8.6) psdLeaves.push({ g, x0: d, o, w: .74 }); // 우리 칸 문만 열림 (옆 칸은 겉모습만 있음)
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(.32, .9), queueMat); // 바닥 줄서기 화살표
+      q.position.set(d + o * 1.0, .005, 3.75 * s); q.rotation.set(-Math.PI / 2, 0, s < 0 ? Math.PI : 0); ST.add(q);
     }
+    const carNo = Math.round(3 - (d - Math.sign(d) * 8.6) / 22);
+    const doorNo = d - Math.round(d / 22) * 22 > 0 ? 1 : 4;
+    const n = new THREE.Mesh(new THREE.PlaneGeometry(.4, .2), floorLabel(carNo + '-' + doorNo));
+    n.position.set(d, .006, 3.25 * s); n.rotation.set(-Math.PI / 2, 0, s < 0 ? Math.PI : 0); ST.add(n);
   }
   // 기둥 (역 이름표 붙음)
   for (const x of PILLAR_X) {
     bx(.6, 3.6, .6, pillarMat, x, 1.8, 5.6 * s, ST);
     pl(.56, .164, signMat[s], x, 1.6, (5.6 - .302) * s, f, ST);
     pl(.56, .164, signMat[s], x, 1.6, (5.6 + .302) * s, wallFace(-s), ST);
+    bx(.62, .12, .62, M.brushed, x, .06, 5.6 * s, ST);
   }
-  // 뒷벽 꾸미기: 역 이름판, 환승 안내, 나가는 곳, 광고, 의자, 쓰레기통, 소화전
+  // 매달린 안내: 열차 운행 정보 화면, 방향 표지판
+  for (const x of [-14, 2]) hang(1.4, .44, lcdMat, x, 2.75, 4.3 * s, 'x');
+  for (const x of [-26, 14, 32]) if (!inZone(x, s)) hang(2.2, .47, dirSign, x, 2.72, 4.0 * s, 'x');
+  // 뒷벽 꾸미기: 역 이름판, 환승 안내, 나가는 곳, 광고·노선도, 의자, 쓰레기통, 소화전, 자판기
+  const put = (x, fn) => { if (!inZone(x, s)) fn(); };
   for (const c of [-32, -16, 0, 16, 32]) {
-    bx(3.34, 1.06, .06, M.dark, c, 1.75, 8.47 * s, ST);
-    pl(3.2, .94, signMat[s], c, 1.75, 8.43 * s, f, ST);
-    const tr = pl(1.5, .47, trMat, c + 2.6, 1.75, 8.46 * s, f, ST); trMeshes.push(tr);
-    pl(2.2, .47, exitMat, c - 3.4, 2.15, 8.46 * s, f, ST);
-    if (c + 8 < SL - 2) {
+    put(c, () => { bx(3.34, 1.06, .06, M.dark, c, 1.75, 8.47 * s, ST); pl(3.2, .94, signMat[s], c, 1.75, 8.43 * s, f, ST); });
+    put(c + 2.6, () => { trMeshes.push(pl(1.5, .47, trMat, c + 2.6, 1.75, 8.46 * s, f, ST)); });
+    put(c - 3.4, () => pl(2.2, .47, exitMat, c - 3.4, 2.15, 8.46 * s, f, ST));
+    if (c + 8 < SL - 2) put(c + 8, () => {
       bx(3.6, 1.7, .12, M.brushed, c + 8, 1.45, 8.44 * s, ST);
-      pl(3.4, 1.5, stationAds[(c / 16 + 2 + (s > 0 ? 0 : 3)) % 6], c + 8, 1.45, 8.37 * s, f, ST);
-    }
-    bx(2.4, .06, .45, M.steel, c - 4.5, .45, 8.0 * s, ST);
-    bx(2.4, .4, .05, M.steel, c - 4.5, .72, 8.24 * s, ST);
-    for (const o of [-1, 1]) bx(.06, .45, .4, M.brushed, c - 4.5 + o * 1.05, .22, 8.0 * s, ST);
-    cyl(.22, .8, M.brushed, c + 4.4, .4, 8.1 * s, 'y', ST);
-    if (Math.abs(c) === 16) {
+      pl(3.4, 1.5, c === -16 ? subwayMap : stationAds[(c / 16 + 2 + (s > 0 ? 0 : 3)) % 6], c + 8, 1.45, 8.37 * s, f, ST);
+    });
+    put(c - 4.5, () => {
+      bx(2.4, .06, .45, M.steel, c - 4.5, .45, 8.0 * s, ST);
+      bx(2.4, .4, .05, M.steel, c - 4.5, .72, 8.24 * s, ST);
+      for (const o of [-1, 1]) bx(.06, .45, .4, M.brushed, c - 4.5 + o * 1.05, .22, 8.0 * s, ST);
+    });
+    put(c + 3.6, () => cyl(.22, .8, M.brushed, c + 3.6, .4, 8.1 * s, 'y', ST));
+    if (Math.abs(c) === 16) put(c + 5.6, () => {
       bx(.9, 1.2, .2, M.red, c + 5.6, .9, 8.38 * s, ST);
       bx(.5, .12, .02, M.led, c + 5.6, 1.35, 8.27 * s, ST);
-    }
+    });
+    if (c === 0) put(5, () => { // 자판기
+      const v = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.85, .75), [vendSide, vendSide, vendSide, vendSide, s < 0 ? vendMat : vendSide, s < 0 ? vendSide : vendMat]);
+      v.position.set(5, .925, 8.1 * s); ST.add(v);
+    });
   }
   // 승강장 끝벽, 열차와 승강장 사이 틈
   for (const e of [-1, 1]) {
@@ -902,6 +1104,15 @@ function walkStation(p, dx, dz) {
     const ox = x - px, oz = z - 5.6 * side, d = Math.hypot(ox, oz);
     if (d < .7) { x = px + ox / d * .7; z = 5.6 * side + oz / d * .7; }
   }
+  // 계단·에스컬레이터·엘리베이터: 안으로 못 들어감 (밖으로 나갈 수 없음). 막히면 p.blocked에 이름
+  p.blocked = null;
+  for (const [x0, x1, z0, z1, tag] of OBST[side]) {
+    const az = Math.abs(z);
+    if (x <= x0 || x >= x1 || az <= z0 || az >= z1) continue;
+    const pushL = x - x0, pushR = x1 - x, pushZ = az - z0; // 가장 가까운 쪽으로 밀어냄
+    if (pushZ <= pushL && pushZ <= pushR) z = z0 * side; else if (pushL < pushR) x = x0; else x = x1;
+    p.blocked = tag;
+  }
   p.x = x; p.z = z;
   return door !== undefined && Math.abs(z) < 2.2 ? door : null;
 }
@@ -912,8 +1123,8 @@ function updateWalkCamera(p, yaw, T, moving) { // 걸을 때 고개가 살짝 �
 }
 // 시작 화면: 승강장에서 열차를 비스듬히 보며 천천히 옆으로 움직이는 카메라
 function updateTitleCamera(T) {
-  C.position.set(-17 + Math.sin(T * .06) * 6, 1.5, -7.3);
-  C.rotation.set(0, Math.PI + .5 + Math.sin(T * .09) * .05, 0);
+  C.position.set(-12 + Math.sin(T * .06) * 3, 1.55, -5.0); // 기둥(-18, -6)과 엘리베이터 사이
+  C.rotation.set(0, Math.PI - .62 + Math.sin(T * .09) * .05, 0); // 열차가 오른쪽으로 멀어지게
 }
 
 function resizeIfNeeded() {
