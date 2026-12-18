@@ -1084,7 +1084,7 @@ function updateWorld(dt, speed, doorOpen) {
 function updateCamera(player, speed, T) {
   const shake = speed * Math.sin(T * 9) * .012;
   if (player.seat) C.position.set(player.seat.x, 1.15 + shake, player.seat.z * .75);
-  else C.position.set(player.x + shake, 1.6 + shake * .6, 0);
+  else C.position.set(player.x + shake, 1.6 + shake * .6 + (player.walking ? Math.sin(T * 8) * .025 : 0), player.z || 0);
   C.rotation.set(0, player.yaw, Math.sin(T * 1.7) * .006 * speed);
 }
 
@@ -1115,6 +1115,14 @@ function walkStation(p, dx, dz) {
   }
   p.x = x; p.z = z;
   return door !== undefined && Math.abs(z) < 2.2 ? door : null;
+}
+// 열차 안 걷기: 통로(|z|<=1.15)는 자유롭게, 문 앞에서만 문 쪽으로 더 다가갈 수 있음. 칸 밖으로는 못 나감
+function walkCar(p, dx, dz) {
+  const inDoor = x => Math.abs(Math.abs(x) - 8.6) < .6; // 문 앞 공간
+  let x = Math.max(-10, Math.min(10, p.x + dx));
+  if (Math.abs(p.z) > 1.15 && !inDoor(x)) x = p.x; // 문 앞 구석에서는 좌석 쪽으로 못 감
+  const lim = inDoor(x) ? 1.95 : 1.15;
+  p.x = x; p.z = Math.max(-lim, Math.min(lim, p.z + dz));
 }
 function updateWalkCamera(p, yaw, T, moving) { // 걸을 때 고개가 살짝 흔들림
   const bob = moving ? Math.sin(T * 8) * .03 : 0;
