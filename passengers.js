@@ -305,12 +305,21 @@ function addHead(model, look) {
   return f;
 }
 
+// 백팩: 둥근 몸통 + 아래 주머니 + 어깨끈 (상자처럼 보이지 않게)
 function addPack(model, look) {
   const tb = BASE.jacket.torso, c = tb.getCenter(new THREE.Vector3()), s = tb.getSize(new THREE.Vector3());
   const big = look.packBig;   // 대학생 백팩은 더 크다
-  const m = new THREE.Mesh(new THREE.BoxGeometry(s.x * (big ? 1.0 : .85), big ? .62 : .46, big ? .3 : .2), lambert(look.pack));
-  m.position.set(c.x, c.y + (big ? .0 : .02), tb.min.z - (big ? .17 : .13));
-  attachToBone(model, 'spine_02', m);
+  const body = lambert(look.pack), dark = lambert(new THREE.Color(look.pack).multiplyScalar(.7).getHex());
+  const rx = s.x * (big ? .46 : .38), ry = big ? .33 : .25, rz = big ? .12 : .09;   // 납작하게 (앉을 때 등받이를 뚫지 않도록)
+  const cy = c.y + (big ? .0 : .03), cz = tb.min.z - rz * .35;
+  ball(model, 'spine_02', new THREE.Vector3(c.x, cy, cz), rx, ry, rz, body);                       // 몸통
+  ball(model, 'spine_02', new THREE.Vector3(c.x, cy - ry * .42, cz - rz * .3), rx * .72, ry * .42, rz * .6, dark);   // 아래 주머니
+  ball(model, 'spine_02', new THREE.Vector3(c.x, cy + ry * .95, cz), rx * .22, .035, rz * .7, dark); // 윗 손잡이
+  for (const sd of [-1, 1]) {   // 어깨끈: 가슴 앞에 납작하고 둥글게 (끝이 뾰족하게 튀지 않도록)
+    const x = c.x + sd * s.x * .27, zf = tb.max.z + .045;
+    ball(model, 'spine_02', new THREE.Vector3(x, tb.max.y - .12, zf - .01), .032, .1, .016, dark);
+    ball(model, 'spine_02', new THREE.Vector3(x, c.y - .02, zf), .032, .09, .016, dark);
+  }
 }
 
 // 승객 1명의 3D 몸 만들기: 뼈대 복제 + 정점 색 + 재킷 + 머리/얼굴
