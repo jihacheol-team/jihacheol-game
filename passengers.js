@@ -3,6 +3,7 @@
 // 공유 데이터: P(승객 배열), seats(좌석 배열), ajumma, granny
 
 const XS = [-6, -3.6, -1.2, 1.2, 3.6, 6];
+const PRIO_X = [-10.575, -9.825, 9.825, 10.575];   // 객차 양 끝 노약자석 (한쪽 끝에 2자리씩, world.js 빨간 의자 위치)
 let P = [], seats = [], ajumma = null, granny = null;
 
 // 승객 종류 (새 종류는 여기에 추가)
@@ -467,11 +468,11 @@ function buildSeatMarks() {
     }
   }
   seats.forEach(s => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(1.7, .03, .5),
+    const m = new THREE.Mesh(new THREE.BoxGeometry(s.prio ? .62 : 1.7, .03, .5),
       new THREE.MeshBasicMaterial({ color: 0x3ddc84, transparent: true, opacity: .6, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.position.set(s.x, .67, Math.sign(s.z) * 1.85);
     S.add(m); s.mark = m; seatMarks.push(m);
-    const tx = label(); tx.position.set(s.x, 1.35, Math.sign(s.z) * 1.85); tx.scale.set(1.0, .25, 1); // 떠 있는 '빈자리' 표시
+    const tx = label(); tx.position.set(s.x, s.prio ? 1.2 + Math.abs(s.x) % 1 * .3 : 1.35, Math.sign(s.z) * 1.85); tx.scale.set(1.0, .25, 1); // 떠 있는 '빈자리' 표시 (노약자석은 붙어 있어 높이를 엇갈림)
     S.add(tx); s.txt = tx; seatMarks.push(tx);
   });
 }
@@ -481,8 +482,9 @@ function updateSeatMarks() {
     if (!s.mark) continue;
     const empty = !s.occ || s.occ === 'res';
     s.mark.visible = empty; s.txt.visible = empty;
-    s.txt.set(s.occ === 'res' ? '양보 예약' : '빈자리', s.occ === 'res' ? '#ffd43b' : '#3ddc84', '#06260f');
-    s.mark.material.color.set(s.occ === 'res' ? 0xffd43b : 0x3ddc84);
+    const res = s.occ === 'res';
+    s.txt.set(res ? '양보 예약' : s.prio ? '노약자석' : '빈자리', res ? '#ffd43b' : s.prio ? '#ff8a5b' : '#3ddc84', '#06260f');
+    s.mark.material.color.set(res ? 0xffd43b : s.prio ? 0xff7a45 : 0x3ddc84);
     s.mark.material.opacity = .7 + .3 * Math.sin(t * 4 + s.x);
   }
 }
@@ -491,9 +493,16 @@ function resetPassengers() {
   P.slice().forEach(rmP);
   seats = [];
   for (const z of [-1.7, 1.7]) for (const x of XS) seats.push({ x, z, occ: null });
+  for (const z of [-1.7, 1.7]) for (const x of PRIO_X) seats.push({ x, z, occ: null, prio: true }); // 객차 양 끝 노약자석
   buildSeatMarks();
   const kinds = ['worker', 'college', 'normal', 'sleeper', 'worker', 'student'];
-  seats.forEach((s, i) => { const p = mkP(kinds[i % 6], s.x, s.z); sitP(p, s); if (i === 2) p.stops = 1; });
+  seats.forEach((s, i) => {
+    if (s.prio) { // 노약자석: 절반쯤은 할머니·할아버지가 앉아 있고, 가끔 일반 승객도
+      if (Math.random() < .55) sitP(mkP(Math.random() < .8 ? pick(['granny', 'grandpa']) : pick(['normal', 'worker']), s.x, s.z), s);
+      return;
+    }
+    const p = mkP(kinds[i % 6], s.x, s.z); sitP(p, s); if (i === 2) p.stops = 1;
+  });
   ajumma = mkP('ajumma', 3, .4);
   granny = null;
 }
@@ -540,10 +549,14 @@ function onDepart() {
 function seekSeat(p, dt, spd) {
   if (!p.target || (p.target.occ && p.target.occ !== p)) {
     p.target = null; let bd = 99;
+    // 앉을 수 있는 자리: 노약자는 노약자석을 먼저 찾고, 일반 승객은 일반석이 꽉 찼을 때만 일부(뻔뻔한 사람·아줌마)가 노약자석에 앉는다
+    const free = seats.filter(s => !s.occ), normal = free.filter(s => !s.prio), prio = free.filter(s => s.prio);
+    const shameless = p === ajumma || p.seed % 3 === 0;
+    const pool = p.needy ? (prio.length ? prio : normal) : (normal.length ? normal : shameless ? prio : []);
     // 새로 탄 승객은 탄 문 쪽의 문 옆 좌석(양 끝)을 먼저 노린다
-    const doors = p.wantDoor ? seats.filter(s => !s.occ && Math.abs(s.x) > 5 && Math.sign(s.x) === Math.sign(p.g.position.x)) : [];
+    const doors = p.wantDoor ? pool.filter(s => !s.prio && Math.abs(s.x) > 5 && Math.sign(s.x) === Math.sign(p.g.position.x)) : [];
     if (doors.length) p.target = doors[p.seed % doors.length];
-    else for (const s of seats) if (!s.occ) { const d = Math.abs(s.x - p.g.position.x); if (d < bd) { bd = d; p.target = s; } }
+    else for (const s of pool) { const d = Math.abs(s.x - p.g.position.x); if (d < bd) { bd = d; p.target = s; } }
   }
   if (p.target && p.wantDoor && Math.abs(p.target.x) > 5) spd *= 1.6;   // 문 앞 자리는 서둘러 간다
   const pos = p.g.position, step = (v, to, m) => v + Math.sign(to - v) * Math.min(Math.abs(to - v), m);

@@ -106,12 +106,18 @@ function act() {
     }
     return;
   }
-  let best = null, bd = 1.1;
-  // 가까운 빈자리: 앞뒤 거리 + 통로 반대편이면 조금 멀게 침
-  for (const s of seats) { const d = Math.abs(s.x - player.x) + (Math.sign(s.z) === Math.sign(player.z) ? 0 : Math.abs(player.z) * .5); if (!s.occ && d < bd) { bd = d; best = s; } }
+  const best = nearestSeat();
   if (!best) { msg('가까운 빈자리가 없어요'); return; }
   best.occ = 'player'; player.seat = best; player.x = best.x; player.yaw = best.z > 0 ? 0 : Math.PI; // 앉으면 통로 건너편을 봄
-  msg('앉았다! 🪑');
+  if (best.prio) { score -= PRIO_PENALTY; msg(`노약자석에 앉았어요… 주변 시선이 싸늘해요 -${PRIO_PENALTY}`); }
+  else msg('앉았다! 🪑');
+}
+const PRIO_PENALTY = 300; // 노약자석에 앉으면 깎이는 점수 (앉아서 30초 버는 만큼)
+// 가까운 빈자리: 앞뒤 거리 + 통로 반대편이면 조금 멀게 침
+function nearestSeat() {
+  let best = null, bd = 1.1;
+  for (const s of seats) { const d = Math.abs(s.x - player.x) + (Math.sign(s.z) === Math.sign(player.z) ? 0 : Math.abs(player.z) * .5); if (!s.occ && d < bd) { bd = d; best = s; } }
+  return best;
 }
 
 function updateStationText() {
@@ -335,7 +341,8 @@ function loop(now) {
   $('gf').style.background = shown > 75 ? '#ff4d4d' : shown > 50 ? '#ff9f1a' : '#ffd400';
   if (player.seat) score += 10 * dt;
   $('score').textContent = `${Math.round(score)} / ${LV.goal}점`;
-  $('sit').textContent = player.seat ? '일어나기 (E)' : atOpenDoor() ? '이 역에서 내리기 (E)' : '앉기 (E)';
+  const ns = !player.seat && nearestSeat();
+  $('sit').textContent = player.seat ? '일어나기 (E)' : atOpenDoor() ? '이 역에서 내리기 (E)' : ns && ns.prio ? `노약자석 앉기 (E) · -${PRIO_PENALTY}점` : '앉기 (E)';
   R.render(S, C);
 }
 
