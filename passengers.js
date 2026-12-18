@@ -59,6 +59,101 @@ const SIT_LINES = {
 };
 function say(p, text, sec = 3) { p.say = { text, t: sec }; }
 
+// ---- 성격: 승객마다 쳐다볼 때 반응·대사·혼잣말이 다르다 ----
+// s = 화내는 단계별 대사 [25 → 50 → 75] (승객마다 단계별로 하나씩 고정), face = 단계별 표정, rate = 쳐다볼 때 화나는 속도 배율(밸런스는 여기서),
+// idle = 평소 혼잣말, startle = 눈이 마주친 순간 깜짝 반응, rest = 평소 표정, w = 랜덤으로 뽑힐 비중 (0이면 종류별로 정해진 승객만)
+const STAGE_BG = ['#ffe066', '#ffb347', '#ff6b6b'];
+const PERS = {
+  normal: { w: 3, rate: 1, face: ['glare', 'sigh', 'angry'],
+    s: [ANGER[2].texts, ANGER[1].texts, ANGER[0].texts],
+    idle: ['(창밖을 멍하니 봄)', '(폰 화면 확인)', '(하품)', '(발끝 톡톡)', '(손잡이 잡은 사람 구경)', '(가방을 고쳐 멤)', '오늘 뭐 먹지…'] },
+  crush: { w: 1.2, rate: .55, face: ['happy', 'happy', 'happy'], bg: ['#ffe3ef', '#ffd0e0', '#ffb8d2'],
+    s: [['어… 혹시 저 보세요? 😳', '(눈 마주침… 두근)', '…저요? 😊', '(괜히 머리 만짐)'],
+        ['나한테 관심 있어요~? 😏', '오 뭐야 나 쳐다봐?', '(머리 쓸어넘김) 후훗', '어머, 눈빛이…'],
+        ['번호 드릴까요?! 📱', '저 사실 싱글인데… 😊', '아 부담스러워요 ㅎㅎ (좋음)', '커피 한 잔 하실래요? ☕']],
+    startle: ['어머… 😳', '(눈 마주침! 두근)'],
+    idle: ['(거울 보며 앞머리 정리)', '(셀카 찍는 중 📸)', '오늘 좀 괜찮은데?', '(립밤 바르는 중)', '(괜히 주위를 살핌 😏)'] },
+  tough: { w: 1.2, rate: 1.5, face: ['glare', 'glare', 'angry'],
+    s: [['…뭘 봐?', '(노려봄)', '시선 안 치워?', '(턱을 치켜듦)'],
+        ['야, 뭐냐?', '한 번만 더 봐라', '(주먹 만지작)', '(우드득 목 푸는 소리)'],
+        ['야!! 뭘 봐!!', '싸우자는 거야?!', '너 따라 내려!!', '눈 깔아!!']],
+    startle: ['…?! (노려봄)', '어이, 방금 뭐냐'],
+    idle: ['(다리 떨기)', '아 짜증나…', '(혀 차는 소리) 쯧', '(팔짱 끼고 노려봄)', '(껌 짝짝)'] },
+  oblivious: { w: 1.6, rate: .45, face: ['neutral', 'neutral', 'sigh'],
+    s: [['🎵 (음악에 푹 빠짐)', '(고개 까딱까딱)', '🎵 ♪~'],
+        ['🎵 …어? 아, 네?', '(이어폰 한쪽 뺌) 네?', '(리듬 타는 중)'],
+        ['뭐라고요?! 안 들려요!', '(이어폰 뺌) 저 부르셨어요?', '네?! 뭐요?!']],
+    startle: ['(음악 소리에 못 들음)', '🎵 ♪♪~'],
+    idle: ['🎵 ♪~', '🎵 (노래 흥얼흥얼)', '(고개 까딱까딱)', '(손가락으로 박자 탐)', '🎧 (볼륨 키움)'] },
+  shy: { w: 1.4, rate: 1.2, face: ['sigh', 'sigh', 'sigh'],
+    s: [['(시선 피함…)', '(어, 어떡해…)', '(고개 푹)', '(가방 끌어안음)'],
+        ['저, 저요…?', '(얼굴 빨개짐)', '(안절부절)', '(손을 어쩔 줄 몰라 함)'],
+        ['죄, 죄송한데 자꾸… 😢', '제발 그만요 ㅠㅠ', '(울먹)', '저 뭐 잘못했어요…?']],
+    startle: ['헉…!', '(깜짝!)'],
+    idle: ['(손가락 꼼지락)', '(눈치 살핌)', '(가방 끌어안음)', '(작게 한숨)', '(앞사람 눈치 봄)'] },
+  dramatic: { w: 1.2, rate: 1, face: ['glare', 'sigh', 'angry'],
+    s: [['어머, 뭐야…', '(흠칫!)', '…지금 느낌이 쎄한데?', '(몸을 살짝 틈)'],
+        ['지금 저 쳐다보신 거예요?!', '어머머머머…', '(주변 두리번) 다들 봤죠?!', '(가슴을 부여잡음)'],
+        ['신고할 거예요!! 📞', '경찰 부를 거예요!', '(폰 꺼냄) 112…!', '이건 사건이에요 사건!!']],
+    startle: ['꺅!', '어머 깜짝이야!'],
+    idle: ['세상에 진짜…', '(한숨) 내 인생…', '오늘 되는 일이 없네', '(부채질 팔랑팔랑)', '아이고 머리야…'] },
+  chill: { w: 1.2, rate: .6, face: ['happy', 'neutral', 'sigh'],
+    s: [['(씨익 웃음) 😊', '안녕하세요~ 👋', '(고개 끄덕)', '(눈 마주치고 방긋)'],
+        ['허허, 뭐 묻었나?', '(손 흔들며) 하이~', '(고개 갸웃)', '혹시 아는 사이…?'],
+        ['아 거 참 시선이…', '하하… 좀 부담이네요', '(어색한 웃음)', '저기, 편하게 앉으세요~']],
+    startle: ['어! 안녕하세요~', '(손 번쩍) 오!'],
+    idle: ['(콧노래)', '(창밖 구경)', '오늘 날씨 좋네~', '(스트레칭)', '(싱글벙글)'] },
+  tired: { w: 1.4, rate: .7, face: ['sigh', 'sigh', 'angry'],
+    s: [['…(졸린 눈)', '(하품)', '(초점 없는 눈)', '(눈 깜빡… 깜빡…)'],
+        ['…뭐요… 졸려…', '(눈 비빔)', '하아… 피곤해…', '…나 건들지 마…'],
+        ['아 좀 쉬자 제발…', '출근하기 싫다…', '제발 좀 내버려 둬요…', '(폭발 직전의 다크서클)']],
+    startle: ['…?', '(깜짝 놀라 눈 번쩍)'],
+    idle: ['(꾸벅꾸벅)', '하아암…', '월요일 실화냐…', '(커피 홀짝 ☕)', '(눈 감았다 뜸)', '퇴근하고 싶다…'] },
+  gossip: { w: 1.2, rate: 1, face: ['glare', 'sigh', 'angry'],
+    s: [['(통화 중) 잠깐만, 이 사람이…', '(통화하며 힐끔)', '(속삭임) 야 야 저기…'],
+        ['(통화) 어떤 사람이 나 쳐다보는데?', '(통화) 아 몰라 이상한 사람이…', '(카톡) 지하철에 이상한 사람 ㅋㅋ'],
+        ['(통화) 끊어봐 신고해야겠어', '저기요 통화 중인데요!!', '(폰 들어서 찍는 시늉) 📸']],
+    startle: ['(통화 중 흠칫)', '(폰 내리고 힐끔)'],
+    idle: ['(통화) 어 그래서? 그랬대?', '(통화) 아 진짜?? 대박', '(카톡) ㅋㅋㅋㅋㅋㅋ', '(통화) 나 지금 지하철~ 응~', '(통화) 걔가 그랬다고?!'] },
+  stoic: { w: 1, rate: .8, face: ['neutral', 'glare', 'glare'],
+    s: [['(무표정)', '…', '(눈 하나 까딱 안 함)'],
+        ['…빤히', '(미동도 없음)', '…(응시)'],
+        ['…지금 뭐 하시는 거죠', '(조용히 이를 악뭄)', '…그만 보시죠']],
+    startle: ['…', '(눈동자만 돌림)'],
+    idle: ['…', '(허공 응시)', '(미동 없음)', '(눈만 깜빡)', '(석상 같은 자세)'] },
+  // 아래는 종류별로 정해진 성격 (랜덤으로 뽑히지 않음)
+  dozer: { w: 0, rate: .5, rest: 'sleep', face: ['sleep', 'sigh', 'angry'],
+    s: [['…zZ', '(꿈틀)', '(코 고는 소리) 드르렁'], ['…으응…? 뭐야…', '(눈을 가늘게 뜸)', '…5분만…'], ['어?! 뭐야?!', '(번쩍 눈 뜸) 누구세요?!', '왜 깨워요!!']],
+    startle: ['…zZ', '(입맛 다심)'],
+    idle: ['…zZ', '(고개가 툭 떨어짐)', '(드르렁… 컥)', '(침 흘릴 뻔)', '(꾸벅… 화들짝!)'] },
+  ajumma: { w: 0, rate: 1, face: ['glare', 'sigh', 'angry'],
+    s: [['어머, 젊은이 왜 그렇게 봐~', '(눈 흘김)', '뭘 그렇게 봐~'], ['아유 참… 총각 눈이 왜 그래', '(핸드백 고쳐 듦) 흠흠', '내가 그렇게 예뻐~?'], ['어머머 이 총각 봐라!', '아니 왜 사람을 그렇게 쳐다봐!!', '내가 너 엄마뻘이야!!']],
+    startle: ['어머!', '아유 깜짝이야~'],
+    idle: ['(핸드백을 꼭 쥠)', '(부채질 팔랑팔랑)', '어휴 다리야~', '(사탕 하나 꺼냄 🍬)', '(옆사람 신발을 훑어봄)'] },
+  granny: { w: 0, rate: .8, face: ['glare', 'sigh', 'angry'],
+    s: [['(빤히)', '아이고, 젊은이…', '(눈 크게 뜨고 봄)'], ['아이고 다리야…', '요즘 젊은 사람들은…', '(지팡이 탁탁)'], ['이놈아! 어른을 그렇게 봐!', '아이고 무서워라…!', '니 부모가 누구냐!']],
+    startle: ['아이고!', '어이쿠~'],
+    idle: ['(콧노래 흥얼)', '아이고 허리야…', '(보따리 만지작)', '(창밖 보며 중얼중얼)', '(사탕 까먹음)'] },
+  grandpa: { w: 0, rate: .8, face: ['glare', 'sigh', 'angry'],
+    s: [['(헛기침) 크흠!', '(수염 쓸어내림)', '(빤히)'], ['나 때는 말이야…', '(지팡이 탁탁)', '허 참, 눈빛이…'], ['이놈! 어디서 어른한테!', '버릇이 없구먼!!', '내가 누군지 알아!!']],
+    startle: ['허!', '(깜짝) 어험!'],
+    idle: ['(신문 접었다 폈다)', '(헛기침) 에헴', '(모자 고쳐 씀)', '(손주 사진 꺼내 봄)', '(창밖 보며 혀를 참)'] },
+  pregnant: { w: 0, rate: .9, face: ['sigh', 'sigh', 'sigh'],
+    s: [['(배를 쓰다듬음)', '(조심스레 시선 피함)', '…(빤히)'], ['저… 많이 힘들어서요…', '(배 쓰다듬으며 한숨)', '(임산부 배지 만지작)'], ['저 임산부인데… ㅠㅠ', '제발 그만 보세요…', '(눈물 글썽)']],
+    startle: ['아…!', '(배를 감쌈)'],
+    idle: ['(배를 쓰다듬음)', '(발이 부은 듯 발목 주무름)', '(태교 음악 듣는 중 🎵)', '(작게 한숨)', '(물 한 모금)'] },
+};
+const PERS_FIXED = { sleeper: 'dozer', ajumma: 'ajumma', granny: 'granny', grandpa: 'grandpa', pregnant: 'pregnant' };
+function pickPers(type) {
+  if (PERS_FIXED[type]) return PERS_FIXED[type];
+  const ks = Object.keys(PERS).filter(k => PERS[k].w > 0);
+  let r = Math.random() * ks.reduce((a, k) => a + PERS[k].w, 0);
+  for (const k of ks) if ((r -= PERS[k].w) < 0) return k;
+  return 'normal';
+}
+const persOf = p => PERS[p.pers] || PERS.normal;
+const stageOf = a => a > 75 ? 2 : a > 50 ? 1 : a > 25 ? 0 : -1;
+
 // ---- 3D 모델: assets/models/UAL1_Standard.glb 를 모든 승객에게 쓴다 ----
 // 모델 파일은 그대로 두고, 색(정점 색)·재킷·머리·표정은 코드로 입힌다
 const MODEL_URL = 'assets/models/UAL1_Standard.glb';
@@ -430,7 +525,7 @@ function mkP(type, x, z) {
   const head = new THREE.Object3D(); head.position.y = 1.6; g.add(head);   // 모델이 붙기 전까지 쓰는 임시 머리
   g.position.set(x, 0, z);
   S.add(g);
-  const p = { g, type, head, tag, bub, look: lookFor(type), seed: Math.floor(Math.random() * 1000), seat: null, stops: 0, anger: 0, state: 'stand', target: null, fake: false, px: x };
+  const p = { g, type, head, tag, bub, look: lookFor(type), seed: Math.floor(Math.random() * 1000), pers: pickPers(type), chatT: 3 + Math.random() * 10, seat: null, stops: 0, anger: 0, state: 'stand', target: null, fake: false, px: x };
   P.push(p);
   dressP(p);
   return p;
@@ -624,18 +719,23 @@ function updatePassengers(dt, player, phase, pt) {
     const hp = new THREE.Vector3(); p.head.getWorldPosition(hp);
     const v = hp.sub(C.position); const d = v.length(); v.y = 0; v.normalize();
     const stare = p === stared;
-    p.anger = Math.max(0, p.anger + (stare ? STARE_UP : -STARE_DOWN) * dt);
+    const pr = persOf(p);
+    if (p.distract > 0) p.distract -= dt;
+    if (stare && !p.wasStare && p.anger < 20 && Math.random() < .3) { say(p, pick(pr.startle || ['(흠칫!)']), 1.4); p.anger += 5; }   // 눈이 딱 마주치면 깜짝
+    p.wasStare = stare;
+    p.anger = Math.max(0, p.anger + (stare ? STARE_UP * pr.rate * (p.distract > 0 ? .5 : 1) : -STARE_DOWN) * dt);
     maxAnger = Math.max(maxAnger, p.anger);
     if (p.anger >= 100) { exploded = p; break; }
 
     let b = '', bg = '#fff';
-    const a = ANGER.find(s => p.anger > s.min);
+    const si = stageOf(p.anger);
     if (p.say && (p.say.t -= dt) <= 0) p.say = null;
-    if (a) { b = a.texts[(p.seed + ANGER.indexOf(a)) % a.texts.length]; bg = a.bg; }
+    if (si >= 0) { const L = pr.s[si]; b = L[(p.seed + si) % L.length]; bg = pr.bg ? pr.bg[si] : STAGE_BG[si]; }
     else if (p.say) { b = p.say.text; bg = '#fff'; }
     else if (phase === 'move' && pt > (CLUE_DELAY_BY[p.type] || CLUE_DELAY)) b = clueText(p);
+    if (!b && si < 0) b = idleChat(p, pr, dt);   // 단서도 대사도 없으면 가끔 혼잣말 (한 번에 3명까지만)
     p.bub.set(b, bg);
-    p.mood = a ? (a.min >= 75 ? 'angry' : a.min >= 50 ? 'sigh' : 'glare') : (p.type === 'sleeper' ? 'sleep' : 'neutral');
+    p.mood = si >= 0 ? pr.face[si] : (pr.rest || 'neutral');
   }
   // 머리 위 표시: 이름표는 화면 가운데로 보고 있는 한 사람만, 말풍선은 9m 안만. 크기는 거리에 맞춰 작고 고르게
   let look = null, best = .975;
@@ -677,6 +777,15 @@ function animateP(p, dt, player) {
     setFace(p, p.rush ? 'sigh' : p.glare ? (p.type === 'pregnant' ? 'sigh' : 'glare') : 'neutral');
   }
   p.mixer.update(dt);
+}
+
+// 평소 혼잣말: 승객마다 7~19초에 한 번, 2.8초 동안 보여준다
+function idleChat(p, pr, dt) {
+  if (p.chat) { if ((p.chat.t -= dt) > 0) return p.chat.text; p.chat = null; p.chatT = 7 + Math.random() * 12; return ''; }
+  if ((p.chatT -= dt) > 0) return '';
+  if (P.filter(q => q.chat).length >= 3) { p.chatT = 1; return ''; }
+  p.chat = { text: pick(pr.idle), t: 2.8 };
+  return p.chat.text;
 }
 
 // 이 승객이 지금 보여줄 단서 ('' 이면 없음). 진짜는 다음 역에 내릴 때, 가짜는 낚시일 때
