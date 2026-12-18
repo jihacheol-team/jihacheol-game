@@ -11,7 +11,7 @@
 </head>
 <body>
 <div id="hud"><span id="line">2호선</span><span id="st">신림 → 봉천</span>
-<div id="gw"><small>눈치 게이지</small><div id="gb"><div id="gf"></div></div></div><span id="score">0점</span></div>
+<div id="gw"><small>눈치 게이지</small><div id="gb"><div id="gf"></div></div></div><span id="sitT" class="hide"></span><span id="score">0점</span></div>
 <div id="msg"></div><div id="cross"></div>
 <div id="pad"><div><button id="bl">◀</button> <button id="br">▶</button></div><button id="sit">앉기 (E)</button></div>
 
@@ -26,10 +26,18 @@
 <div><span>😠</span><b>조심</b>오래 쳐다보면 화내요<small>째릿 → 한숨 → "저기요…" → 💥</small></div>
 </div>
 <button id="go">탑승하기 <span>▶</span></button>
-<p class="sub">Enter 키로도 시작 · 할머니께 자리를 양보하면 보너스</p>
+<p class="sub">Enter 키로도 시작 · 단계를 깰수록 보관함이 열려요 · 노약자께 양보하면 보너스</p>
+</div></div>
+<!-- 단계 선택: 지하철 물품보관함 -->
+<div class="ov hide" id="lock"><div class="lbox">
+<div class="lhead"><span class="l2">2</span><b>물품보관함</b><i>LOCKERS · 단계 선택</i><button id="lback">← 처음으로</button></div>
+<div class="lwrap">
+<div class="cabinet"><div class="cabtop">신림역 물품보관함 <small>Storage Lockers</small></div><div class="cab" id="cab"></div><div class="cabfoot"><span>🔒 잠긴 칸은 앞 단계를 클리어하면 열려요</span><span>← → ↑ ↓ 고르기 · Enter 출발</span></div></div>
+<div class="lpanel"><div id="lnum"></div><h2 id="lname"></h2><p id="ldesc"></p><ul id="lrules"></ul><div id="lbest"></div><button id="lgo">이 단계로 출근 ▶</button></div>
+</div>
 </div></div>
 <div id="banner"><div id="bbig"></div><div id="bsmall"></div></div>
-<div class="ov hide" id="end"><div class="card"><h1 id="et"></h1><p id="ed"></p><button id="again">다시 하기</button></div></div>
+<div class="ov hide" id="end"><div class="card"><h1 id="et"></h1><p id="ed"></p><button id="next" class="hide">다음 단계 ▶</button><button id="again">다시 하기</button><button id="tolock" class="ghost">보관함으로</button></div></div>
 
 <!-- 순서 중요: world → passengers → game -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
