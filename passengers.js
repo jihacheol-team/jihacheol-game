@@ -297,7 +297,10 @@ function addHead(model, look) {
   attachToBone(model, 'Head', f);
   const extra = (rx, ry, rz, ox, oy, oz) => ball(model, 'Head', H.c.clone().add(new THREE.Vector3(ox * H.sz.x, oy * H.sz.y, oz * H.sz.z)), rx * H.sz.x, ry * H.sz.y, rz * H.sz.z, hairMat);
   if (look.earbuds) for (const sd of [-1, 1]) ball(model, 'Head', H.c.clone().add(new THREE.Vector3(sd * .5 * H.sz.x, -.05 * H.sz.y, 0)), .03, .03, .03, lambert(0xf5f5f5)); // 이어폰
-  if (look.hairStyle === 'long') extra(.6, .85, .5, 0, -.38, -.32);          // 긴 머리 (어깨까지)
+  if (look.hairStyle === 'long') {                                            // 긴 머리: 뒷머리 + 얼굴 양옆으로 어깨 아래까지 내려오는 옆머리
+    extra(.64, 1.3, .52, 0, -.9, -.3);
+    for (const sd of [-1, 1]) extra(.2, 1.15, .3, sd * .54, -.95, .0);
+  }
   if (look.hairStyle === 'bob') extra(.62, .5, .55, 0, -.02, -.18);           // 단발
   if (look.hairStyle === 'pony') extra(.16, .5, .16, 0, -.2, -.62);           // 묶은 머리
   if (look.hairStyle === 'perm') extra(.62, .42, .62, 0, .3, -.05);          // 아줌마 파마
