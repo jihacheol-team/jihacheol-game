@@ -13,6 +13,7 @@ S.background = new THREE.Color(0x050608);
 S.fog = new THREE.Fog(0x050608, 30, 90);
 
 const C = new THREE.PerspectiveCamera(70, 1, 0.05, 140);
+C.rotation.order = 'YXZ'; // 좌우(y) 먼저 돌고 위아래(x) — 고개를 들어도 화면이 안 기움
 S.add(new THREE.HemisphereLight(0xf4f7ff, 0x5c5852, 0.8));
 const sun = new THREE.DirectionalLight(0xffffff, 0.35);
 sun.position.set(0, 5, 2);
@@ -1331,7 +1332,7 @@ function updateCamera(player, speed, T) {
   const shake = speed * Math.sin(T * 9) * .012;
   if (player.seat) C.position.set(player.seat.x, 1.15 + shake, player.seat.z * .75);
   else C.position.set(player.x + shake, 1.6 + shake * .6 + (player.walking ? Math.sin(T * 8) * .025 : 0), player.z || 0);
-  C.rotation.set(0, player.yaw, Math.sin(T * 1.7) * .006 * speed);
+  C.rotation.set(player.pitch || 0, player.yaw, Math.sin(T * 1.7) * .006 * speed);
 }
 
 // ---- 인트로: 승강장 걷기 ----
@@ -1371,10 +1372,10 @@ function walkCar(p, dx, dz) {
   const lim = inDoor(x) ? CAR_W - .1 : AISLE;
   p.x = x; p.z = Math.max(-lim, Math.min(lim, p.z + dz));
 }
-function updateWalkCamera(p, yaw, T, moving) { // 걸을 때 고개가 살짝 흔들림
+function updateWalkCamera(p, yaw, pitch, T, moving) { // 걸을 때 고개가 살짝 흔들림
   const bob = moving ? Math.sin(T * 8) * .03 : 0;
   C.position.set(p.x, 1.6 + bob, p.z);
-  C.rotation.set(0, yaw, moving ? Math.sin(T * 4) * .004 : 0);
+  C.rotation.set(pitch || 0, yaw, moving ? Math.sin(T * 4) * .004 : 0);
 }
 // 시작 화면: 승강장에서 열차를 비스듬히 보며 천천히 옆으로 움직이는 카메라
 function updateTitleCamera(T) {

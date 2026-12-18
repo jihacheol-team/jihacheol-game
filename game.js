@@ -40,7 +40,7 @@ let player, st, phase, pt, score, gauge, over, sitT, warnT;
 
 function reset() {
   resetPassengers();
-  player = { x: -2, z: 0, yaw: 0, seat: null, tx: 0 };
+  player = { x: -2, z: 0, yaw: 0, pitch: 0, seat: null, tx: 0 };
   st = 0; phase = 'move'; pt = 0; score = 0; gauge = 0; over = false; sitT = 0; warnT = -9;
   updateStationText();
 }
@@ -65,9 +65,23 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys[e.code] = 0);
 let drag = null;
-R.domElement.addEventListener('pointerdown', e => drag = e.clientX);
+const PITCH_MAX = 1.1; // 고개 들기/숙이기 한계 (약 63도)
+const clampPitch = () => player.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, player.pitch || 0));
+R.domElement.addEventListener('pointerdown', e => drag = { x: e.clientX, y: e.clientY });
 addEventListener('pointerup', () => drag = null);
-addEventListener('pointermove', e => { if (drag !== null) { player.yaw += (e.clientX - drag) * -.006; drag = e.clientX; } });
+addEventListener('pointermove', e => {
+  if (drag === null) return;
+  player.yaw += (e.clientX - drag.x) * -.006;
+  player.pitch = (player.pitch || 0) + (e.clientY - drag.y) * -.006; // 위로 끌면 위를 봄
+  clampPitch();
+  drag = { x: e.clientX, y: e.clientY };
+});
+// ←→ 좌우, ↑↓ 위아래로 둘러보기
+function turnHead(dt) {
+  player.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2 * dt;
+  player.pitch = (player.pitch || 0) + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.5 * dt;
+  clampPitch();
+}
 for (const [id, d] of [['bl', -1], ['br', 1]]) {
   const b = $(id);
   b.onpointerdown = e => { e.stopPropagation(); player.tx = d; };
@@ -229,7 +243,7 @@ function updateIntro(dt) {
   let moving = false;
   updateTrain(it, dt);
   let doorOpen = it.open;
-  player.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2 * dt;
+  turnHead(dt);
   if (it.path) { // 정해진 길로 걸어서 탑승
     const [tx, tz] = it.path[0], dx = tx - it.x, dz = tz - it.z, d = Math.hypot(dx, dz), step = 2.4 * dt;
     if (d <= step) { it.x = tx; it.z = tz; it.path.shift(); if (!it.path.length) { it.path = null; it.inside = true; } }
@@ -253,9 +267,9 @@ function updateIntro(dt) {
       else banner('출발!', `강남까지 ${LV.goal}점을 모으세요${LV.sitMax ? ` · 한 번에 ${LV.sitMax}초까지만 앉기` : ''}`, 2800);
       return;
     }
-  } else { // 자유롭게 걷기: W/S 앞뒤, A/D 옆, 마우스·←→ 둘러보기
+  } else { // 자유롭게 걷기: W/S 앞뒤, A/D 옆, 마우스·방향키 둘러보기
     if (doorOpen < .9 && Math.abs(it.z) < 3.05 - GAP) it.z = (Math.sign(it.z) || -1) * (3.05 - GAP); // 문이 닫히면 안전문 밖으로
-    const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+    const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
     const r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + player.tx;
     if (f || r) {
       const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), sp = 2.8 * dt;
@@ -269,7 +283,7 @@ function updateIntro(dt) {
     }
   }
   updateWorld(dt, 0, doorOpen);
-  updateWalkCamera({ x: it.x + it.sx, z: it.z }, player.yaw, T, moving); // 역이 sx만큼 밀려 있음
+  updateWalkCamera({ x: it.x + it.sx, z: it.z }, player.yaw, player.pitch, T, moving); // 역이 sx만큼 밀려 있음
   for (const p of P) animateP(p, dt, player); // 열차 안 승객들 움직임 (passengers.js 함수를 부르기만 함)
   $('sit').textContent = nearLocker() ? '보관함 열기 (E)' : '열차 타기 (E)';
 }
@@ -304,7 +318,7 @@ function loop(now) {
   // 플레이어
   if (!player.seat) {
     // W/S 앞뒤, A/D 옆으로 (보는 방향 기준)
-    const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+    const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
     const r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + player.tx;
     player.walking = !!(f || r);
     if (player.walking) {
@@ -315,7 +329,7 @@ function loop(now) {
       if (atOpenDoor() && Math.abs(player.z) >= CAR_W - .11 && Math.sign(dz) === Math.sign(player.z)) { getOff(); return R.render(S, C); }
     }
   } else player.walking = false;
-  player.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2 * dt;
+  turnHead(dt);
   updateCamera(player, speed, T);
 
   // 승객
