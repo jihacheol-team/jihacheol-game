@@ -57,10 +57,11 @@ addEventListener('keydown', e => {
     const mv = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 4, ArrowUp: -4 }[e.code];
     if (mv) { e.preventDefault(); const j = pickLv + mv; if (j >= 0 && j < LEVELS.length) selectLocker(j); }
     if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); if (pickLv <= save.open) playLevel(pickLv); }
-    if (e.code === 'Escape') { $('lock').classList.add('hide'); $('start').classList.remove('hide'); }
+    if (e.code === 'Escape') closeLockers();
     return;
   }
   if ((e.code === 'KeyE' || e.code === 'Space') && !over) { e.preventDefault(); act(); }
+  if (e.code === 'KeyL' && !over) openLockers(true); // L: 게임 중에 단계 바꾸기
 });
 addEventListener('keyup', e => keys[e.code] = 0);
 let drag = null;
@@ -90,7 +91,11 @@ function banner(big, small, ms = 3200) {
 
 // 앉기 / 일어나기 (할머니 근처에서 일어나면 양보)
 function act() {
-  if (intro) { introBoard(); return; }
+  if (intro) {
+    if (nearLocker()) { openLockers(true); return; } // 승강장 물품보관함 앞: 단계 선택
+    introBoard(); return;
+  }
+  if (atOpenDoor()) { getOff(); return; } // 정차 중 열린 문 앞: 이 역에서 내리기
   if (player.seat) {
     const s = player.seat; s.occ = null; player.seat = null; player.z = Math.sign(s.z) * .9; player.yaw = s.z > 0 ? 0 : Math.PI;
     // 내 앞에서 노려보던 노약자가 있으면 그분께 자리 양보
@@ -142,19 +147,41 @@ function arrive() {
   if (m) msg(m);
 }
 
-// ---- 인트로: 신림역 승강장을 걸어 다니다가 열린 문으로 타면 게임 시작 ----
-let intro = null; // { x, z, path, inside, close }
+// ---- 승강장: 처음엔 신림역에서 타고, 중간 역에서 내렸으면 다음 열차를 기다렸다가 탐 ----
+// intro = { x, z: 승강장 위 위치, stn: 역 번호, sx: 역이 열차에서 떨어진 거리 (열차가 떠나고 들어오는 연출),
+//           tr: 'here' 열차 정차 | 'leaving' 떠나는 중 | 'gone' 다음 열차 기다림 | 'coming' 들어오는 중,
+//           tt: 지금 상태가 된 뒤 지난 초, left: 문 닫힐 때까지 남은 초, off: 중간에 내린 거면 true, path·inside·close: 타는 중 }
+// 다음 열차까지 기다리는 초, 문 열려 있는 초, 열차가 터널로 사라지는 거리, 떠날 때 가속도, 들어올 때 감속도·시작 거리 (m, m/s²)
+const NEXT_TRAIN = 4, DOOR_TIME = 9, RUN = 150, LEAVE_A = 1.3, ARRIVE_A = 1.5, ARRIVE_D = 150;
+const ARRIVE_V = Math.sqrt(2 * ARRIVE_A * ARRIVE_D), ARRIVE_T = ARRIVE_V / ARRIVE_A; // 들어올 때 처음 속도(약 76km/h), 걸리는 초
+let intro = null;
 function startIntro() {
   $('start').classList.add('hide');
-  intro = { x: -3, z: -6.5, path: null, inside: false, close: 0 };
+  intro = { x: -3, z: -6.5, stn: 0, sx: 0, tr: 'here', tt: 9, left: Infinity, path: null, inside: false, close: 0, open: 1 };
   player.yaw = Math.PI; // 열차 쪽을 봄
-  $('st').textContent = '신림역 승강장 · 열린 문으로 타세요';
   banner(LV.n, `${lv + 1}단계 · 신림역에서 열린 문으로 타세요  ·  W A S D 걷기  ·  E 타기`, 3600);
+  setTimeout(() => intro && intro.stn === 0 && msg('뒤에 있는 물품보관함에서 단계를 바꿀 수 있어요 (E)'), 3800);
+}
+// 승강장 물품보관함 앞인지
+function nearLocker() { return !!intro && !intro.path && !intro.inside && Math.hypot(intro.x - LOCKER.x, intro.z - LOCKER.s * LOCKER.z) < 1.7; }
+// 열차 안: 정차 중이고 문이 열려 있고, 문 앞에 서 있는지
+function atOpenDoor() {
+  return !intro && !player.seat && phase === 'stop' && pt > .5 && pt < TIMING.stop - 1.2 && Math.abs(Math.abs(player.x) - 8.6) < .6 && Math.abs(player.z) > 1.4;
+}
+// 이 역에서 내리기 → 승강장으로 나감. 열차는 원래 시간에 떠난다
+function getOff() {
+  const side = Math.sign(player.z) || 1;
+  intro = { x: player.x > 0 ? 8.6 : -8.6, z: side * 3.2, stn: st, sx: 0, tr: 'here', tt: 9, left: TIMING.stop - pt, path: null, inside: false, close: 0, open: 1, off: true };
+  player.yaw = side > 0 ? Math.PI : 0; // 승강장 쪽을 봄
+  player.seat = null; player.walking = false; sitT = 0;
+  for (const p of P) p.glare = false;
+  msg(`${STATIONS[st]}역에서 내렸어요. 다음 열차를 타도 돼요`);
 }
 // 문 안으로 걸어 들어가기. door를 안 주면(E키) 가까운 열린 문으로 감
 function introBoard(door) {
   const it = intro;
   if (it.path || it.inside) return;
+  if (it.tr !== 'here' || it.open < .9) { msg(it.tr === 'here' ? '문이 닫히고 있어요' : '열차가 아직 안 왔어요'); return; }
   if (door === undefined) {
     door = [-8.6, 8.6].reduce((a, b) => Math.abs(b - it.x) < Math.abs(a - it.x) ? b : a);
     if (Math.abs(door - it.x) > 3) { msg('열린 문 앞으로 가세요'); return; }
@@ -162,9 +189,36 @@ function introBoard(door) {
   const s = Math.sign(it.z) || -1;
   it.path = Math.abs(it.z) > 3 ? [[door, s * 3], [door * .96, 0]] : [[door * .96, 0]];
 }
+// 열차: 정차 → (문 닫힘) 떠남 → 다음 열차 기다림 → 들어옴 → 정차
+function updateTrain(it, dt) {
+  it.tt += dt;
+  const sx0 = it.sx;
+  if (it.tr === 'here') {
+    if (!it.path && !it.inside) it.left -= dt; // 타고 있는 중엔 문을 잡아 둠
+    if (it.left <= 0) { it.tr = 'leaving'; it.tt = 0; if (it.off) msg('열차가 떠나요… 다음 열차를 기다리세요'); }
+  } else if (it.tr === 'leaving') {
+    it.sx = -.5 * LEAVE_A * it.tt * it.tt; // 서서히 빨라지며 멀어짐
+    if (it.sx < -RUN) { it.tr = 'gone'; it.tt = 0; it.off = true; resetPassengers(); } // 다음 열차는 새 승객들
+  } else if (it.tr === 'gone') {
+    if (it.tt > NEXT_TRAIN) { it.tr = 'coming'; it.tt = 0; it.sx = ARRIVE_D; msg('열차가 들어옵니다. 안전문 뒤로 물러서 주세요'); }
+  } else if (it.tr === 'coming') {
+    const t = Math.min(ARRIVE_T, it.tt);
+    it.sx = ARRIVE_D - (ARRIVE_V * t - .5 * ARRIVE_A * t * t); // 같은 힘으로 브레이크를 밟아 딱 맞춰 섬
+    if (it.tt >= ARRIVE_T) { it.sx = 0; it.tr = 'here'; it.tt = 0; it.left = DOOR_TIME; }
+  }
+  if (it.tr !== 'gone' && it.sx !== sx0 && Math.abs(it.sx - sx0) < 20) spinWheels(sx0 - it.sx); // 바퀴 굴리기
+  // 문: 멈추고 조금 뒤 열리고, 떠나기 전에 닫힘
+  it.open = it.tr === 'here' ? Math.max(0, Math.min(1, (it.tt - .4) * 2, (it.left - .2) * 1.2)) : 0;
+  // 승강장 안내 글씨
+  const name = STATIONS[it.stn] + '역 승강장 · ';
+  $('st').textContent = name + (it.tr === 'here' ? (it.left === Infinity ? '열린 문으로 타세요' : `문 닫히기까지 ${Math.max(0, Math.ceil(it.left))}초`)
+    : it.tr === 'coming' ? '열차가 들어오고 있어요' : `다음 열차 ${Math.max(1, Math.ceil(NEXT_TRAIN - (it.tr === 'gone' ? it.tt : 0)))}초 뒤 도착`);
+}
 function updateIntro(dt) {
   const it = intro;
-  let moving = false, doorOpen = 1;
+  let moving = false;
+  updateTrain(it, dt);
+  let doorOpen = it.open;
   player.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2 * dt;
   if (it.path) { // 정해진 길로 걸어서 탑승
     const [tx, tz] = it.path[0], dx = tx - it.x, dz = tz - it.z, d = Math.hypot(dx, dz), step = 2.4 * dt;
@@ -179,19 +233,23 @@ function updateIntro(dt) {
     it.close += dt;
     doorOpen = Math.max(0, 1 - it.close * 1.6);
     if (it.close > 1.1) {
+      const again = it.off;
       intro = null;
       player.x = Math.max(-9.5, Math.min(9.5, it.x)); player.z = 0; player.seat = null;
-      phase = 'move'; pt = 0;
+      st = it.stn; phase = 'move'; pt = 0;
+      if (again) onDepart();
       updateStationText();
-      banner('출발!', `강남까지 ${LV.goal}점을 모으세요${LV.sitMax ? ` · 한 번에 ${LV.sitMax}초까지만 앉기` : ''}`, 2800);
+      if (again) banner('다시 출발!', `${STATIONS[st]} → ${STATIONS[st + 1]} · 새 열차에서 빈자리를 노려 보세요`, 2600);
+      else banner('출발!', `강남까지 ${LV.goal}점을 모으세요${LV.sitMax ? ` · 한 번에 ${LV.sitMax}초까지만 앉기` : ''}`, 2800);
       return;
     }
   } else { // 자유롭게 걷기: W/S 앞뒤, A/D 옆, 마우스·←→ 둘러보기
+    if (doorOpen < .9 && Math.abs(it.z) < 3.05) it.z = (Math.sign(it.z) || -1) * 3.05; // 문이 닫히면 안전문 밖으로
     const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
     const r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + player.tx;
     if (f || r) {
       const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), sp = 2.8 * dt;
-      const door = walkStation(it, (-sy * f + cy * r) * sp, (-cy * f - sy * r) * sp);
+      const door = walkStation(it, (-sy * f + cy * r) * sp, (-cy * f - sy * r) * sp, doorOpen > .9);
       if (door !== null) introBoard(door);
       if (it.blocked && T - (it.warned || -9) > 2.5) { // 계단·엘리베이터로는 못 나감
         msg(it.blocked === 'stair' ? '지금은 출근길! 나가지 말고 열차를 타세요 🚇' : '엘리베이터 점검 중이에요');
@@ -201,9 +259,9 @@ function updateIntro(dt) {
     }
   }
   updateWorld(dt, 0, doorOpen);
-  updateWalkCamera(it, player.yaw, T, moving);
+  updateWalkCamera({ x: it.x + it.sx, z: it.z }, player.yaw, T, moving); // 역이 sx만큼 밀려 있음
   for (const p of P) animateP(p, dt, player); // 열차 안 승객들 움직임 (passengers.js 함수를 부르기만 함)
-  $('sit').textContent = '열차 타기 (E)';
+  $('sit').textContent = nearLocker() ? '보관함 열기 (E)' : '열차 타기 (E)';
 }
 
 // ---- 메인 루프 ----
@@ -241,7 +299,10 @@ function loop(now) {
     player.walking = !!(f || r);
     if (player.walking) {
       const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), sp = 2.8 * dt;
-      walkCar(player, (-sy * f + cy * r) * sp, (-cy * f - sy * r) * sp);
+      const dz = (-cy * f - sy * r) * sp;
+      walkCar(player, (-sy * f + cy * r) * sp, dz);
+      // 정차 중 열린 문 밖으로 걸어 나가면 이 역에서 내림
+      if (atOpenDoor() && Math.abs(player.z) >= 1.94 && Math.sign(dz) === Math.sign(player.z)) { getOff(); return R.render(S, C); }
     }
   } else player.walking = false;
   player.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2 * dt;
@@ -274,16 +335,18 @@ function loop(now) {
   $('gf').style.background = shown > 75 ? '#ff4d4d' : shown > 50 ? '#ff9f1a' : '#ffd400';
   if (player.seat) score += 10 * dt;
   $('score').textContent = `${Math.round(score)} / ${LV.goal}점`;
-  $('sit').textContent = player.seat ? '일어나기 (E)' : '앉기 (E)';
+  $('sit').textContent = player.seat ? '일어나기 (E)' : atOpenDoor() ? '이 역에서 내리기 (E)' : '앉기 (E)';
   R.render(S, C);
 }
 
 reset();
 requestAnimationFrame(loop);
 // ---- 단계 선택: 지하철 물품보관함. 잠긴 칸은 자물쇠, 클리어하면 다음 칸이 열림 ----
-let pickLv = 0;
-function openLockers() {
-  save = loadSave();
+let pickLv = 0, lockGame = false; // lockGame: 게임 중에 연 거면 true (돌아가기 가능)
+function openLockers(fromGame = false) {
+  save = loadSave(); lockGame = fromGame && !over;
+  $('lback').textContent = lockGame ? '← 게임으로 돌아가기' : '← 처음으로';
+  keys.KeyW = keys.KeyA = keys.KeyS = keys.KeyD = 0;
   $('start').classList.add('hide'); $('end').classList.add('hide'); $('lock').classList.remove('hide');
   const cab = $('cab'); cab.innerHTML = '';
   LEVELS.forEach((L, i) => {
@@ -333,7 +396,13 @@ function playLevel(i) {
 applyLevel(Math.min(save.open, LEVELS.length - 1));
 $('go').onclick = () => openLockers();
 $('lgo').onclick = () => playLevel(pickLv);
-$('lback').onclick = () => { $('lock').classList.add('hide'); $('start').classList.remove('hide'); };
+// 보관함 닫기: 게임 중에 열었으면 하던 게임으로, 아니면 처음 화면으로
+function closeLockers() {
+  $('lock').classList.add('hide');
+  if (!lockGame) $('start').classList.remove('hide');
+}
+$('lback').onclick = closeLockers;
+$('lvbtn').onclick = e => { e.stopPropagation(); if (!over) openLockers(true); };
 $('again').onclick = () => playLevel(lv);
 $('next').onclick = () => playLevel(lv + 1);
 $('tolock').onclick = () => openLockers();

@@ -571,6 +571,69 @@ for (const cx of [-33, -11, 11, 33]) for (const s of [-1, 1]) { // 칸 사이 �
   for (let i = -2; i <= 2; i++) rbox(.022, 2.5, .05, .01, gripMat, cx + i * .022, 1.1, 2.38 * s);
 }
 
+// ---- 열차 앞뒤 운전실, 차체 아래 대차·바퀴 (승강장에서 열차가 떠나고 들어올 때 보임) ----
+// 열차는 5칸 (가운데가 우리 칸). +x 끝이 앞(전조등), -x 끝이 뒤(후미등)
+const TRAIN_END = 44 + 10.95;
+const cabFace = basic(0xffffff, ctex(512, 312, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, w, 0);
+  gr.addColorStop(0, '#9aa1a7'); gr.addColorStop(.5, '#d9dee2'); gr.addColorStop(1, '#9aa1a7');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  // 앞유리 (가운데 비상문 기둥으로 나뉨)
+  g.fillStyle = '#10171d';
+  g.beginPath(); g.roundRect ? g.roundRect(26, 40, w - 52, 118, 22) : g.rect(26, 40, w - 52, 118); g.fill();
+  const sh = g.createLinearGradient(0, 40, 0, 158); sh.addColorStop(0, 'rgba(160,190,210,.35)'); sh.addColorStop(.5, 'rgba(255,255,255,0)');
+  g.fillStyle = sh; g.fillRect(26, 40, w - 52, 118);
+  g.fillStyle = '#8c949a'; g.fillRect(w / 2 - 44, 40, 10, 118); g.fillRect(w / 2 + 34, 40, 10, 118);
+  // 행선 표시기 (주황 LED)
+  g.fillStyle = '#050505'; g.fillRect(w / 2 - 70, 12, 140, 24);
+  g.fillStyle = '#ff9a1f'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, '강남  내선', w / 2, 25, 126, 18, '900');
+  // 비상문 (가운데) 윤곽
+  g.strokeStyle = '#6f777d'; g.lineWidth = 3; g.strokeRect(w / 2 - 34, 158, 68, h - 170);
+  // 2호선 초록 띠 (옆면 띠와 같은 높이)
+  g.fillStyle = '#00a84d'; g.fillRect(0, 176, w / 2 - 40, 16); g.fillRect(w / 2 + 40, 176, w / 2 - 40, 16);
+  g.fillStyle = '#00753a'; g.fillRect(0, 196, w / 2 - 40, 3); g.fillRect(w / 2 + 40, 196, w / 2 - 40, 3);
+  // 전조등·후미등 자리 (불은 3D로 따로 켬)
+  for (const x of [70, w - 70]) { g.fillStyle = '#2a2e32'; g.beginPath(); g.roundRect ? g.roundRect(x - 44, 222, 88, 30, 10) : g.rect(x - 44, 222, 88, 30); g.fill(); }
+  // 2호선 마크
+  g.fillStyle = '#00a84d'; g.beginPath(); g.arc(w / 2, 214, 16, 0, 7); g.fill();
+  g.fillStyle = '#fff'; fit(g, '2', w / 2, 215, 20, 22, '900');
+}));
+const headMat = basic(0xfff6d8), tailMat = basic(0xff2a1a), lampOff = lam(0x3a3e42);
+for (const e of [1, -1]) {
+  const x0 = TRAIN_END * e, nose = .75;
+  rbox(nose * 2, 2.95, 4.86, .35, bodyMat, x0, 1.125, 0);              // 둥근 앞머리
+  pl(4.5, 2.74, cabFace, x0 + (nose + .002) * e, 1.13, 0, e > 0 ? 'px' : 'nx');
+  rbox(.5, .1, 4.4, .04, M.dark, x0 + nose * e, -.36, 0);               // 앞 스커트(배장기)
+  bx(.5, .18, .24, M.dark, x0 + (nose + .2) * e, -.5, 0);                // 연결기
+  for (const s of [-1, 1]) {                                              // 앞은 하얀 전조등, 뒤는 빨간 후미등이 켜짐
+    const x = x0 + (nose + .01) * e, z = s * 1.62;
+    bx(.04, .14, .32, e > 0 ? headMat : tailMat, x, .36, z - .09 * s);
+    bx(.04, .14, .16, lampOff, x, .36, z + .17 * s);
+  }
+}
+// 차체 아래: 기기함, 대차, 바퀴 (바퀴는 열차가 움직이면 굴러감)
+const underMat = lam(0x26282b), bogieMat = lam(0x1b1c1e), wheelMat = new THREE.MeshStandardMaterial({ color: 0x8a8d90, metalness: .8, roughness: .4, envMap: ENV });
+const WHEEL_R = .34, wheelGeo = new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, .1, 20);
+const wheels = [];
+for (const cx of [-44, -22, 0, 22, 44]) {
+  bx(11.6, .36, 3.2, underMat, cx, -.54, 0);                             // 가운데 기기함
+  for (const k of [-3.6, 0, 3.6]) bx(2.4, .3, 3.5, lam(0x303236), cx + k, -.53, 0);
+  for (const b of [-7.6, 7.6]) {
+    bx(3.0, .26, 2.1, bogieMat, cx + b, -.6, 0);                          // 대차 틀
+    for (const s of [-1, 1]) bx(.5, .3, .18, M.dark, cx + b, -.52, s * 1.12); // 스프링 상자
+    for (const a of [-1.05, 1.05]) {
+      cyl(.06, 1.6, M.steel, cx + b + a, -.55, 0, 'z');                   // 차축
+      for (const s of [-1, 1]) {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.position.set(cx + b + a, -.545, s * .72); w.rotation.x = Math.PI / 2;
+        S.add(w); wheels.push(w);
+      }
+    }
+  }
+}
+// 열차가 d만큼 앞(+x)으로 갔을 때 바퀴 굴리기
+function spinWheels(d) { for (const w of wheels) w.rotation.y -= d / WHEEL_R; }
+
 // ---- 창밖: 터널 (조각을 이어 붙여서 계속 흘러가게) ----
 const SEG = 4, TUN = 52; // 조각 길이, 터널 범위(±)
 const tunnel = [];
@@ -796,6 +859,37 @@ function elevator(s) {
   OBST[s].push([ex - 1.15, ex + 1.15, zf - .15, 9, 'elev']);
 }
 
+// 선로 쪽 재질 (열차가 떠나면 보임)
+const trackWall = lam(0x6a6864, concreteTex), sleeperMat = lam(0x5b554d);
+// 승강장 물품보관함: 앞에 서서 E를 누르면 단계 선택 (game.js가 LOCKER 위치로 거리 판정)
+const LOCKER = { x: -4.5, s: -1, z: 7.6 };   // z = 플레이어가 설 수 있는 보관함 앞 |z|
+const lockerFront = basic(0xffffff, ctex(512, 420, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#aeb5bb'); gr.addColorStop(.5, '#d5dadf'); gr.addColorStop(1, '#a9b0b6');
+  g.fillStyle = '#2b3036'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#ffd400'; g.fillRect(8, 8, w - 16, 52);
+  g.fillStyle = '#1b1b1b'; g.textBaseline = 'middle'; g.textAlign = 'left';
+  fit(g, '물품보관함', 22, 35, 220, 34); g.textAlign = 'right'; fit(g, 'LOCKERS · 단계 선택', w - 22, 36, 220, 20, '700');
+  const cw = (w - 16 - 3 * 6) / 4, chh = (h - 72 - 8 - 2 * 6) / 3;
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
+    const x = 8 + c * (cw + 6), y = 68 + r * (chh + 6), n = r * 4 + c + 1;
+    g.fillStyle = gr; g.fillRect(x, y, cw, chh);
+    g.strokeStyle = '#7b858d'; g.lineWidth = 3; g.strokeRect(x + 1.5, y + 1.5, cw - 3, chh - 3);
+    g.fillStyle = '#1b2128'; g.fillRect(x + 10, y + 10, 40, 24);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; fit(g, String(n).padStart(2, '0'), x + 30, y + 23, 34, 18, '900');
+    g.fillStyle = '#0b1a10'; g.fillRect(x + cw - 54, y + 10, 44, 18);
+    g.fillStyle = '#3ddc84'; fit(g, n === 1 ? '비어있음' : '···', x + cw - 32, y + 20, 40, 11, '700');
+    g.fillStyle = '#5a636b'; for (let k = 0; k < 4; k++) g.fillRect(x + 24, y + chh * .45 + k * 6, cw - 70, 2);
+    g.fillStyle = '#8a949c'; g.beginPath(); g.arc(x + cw - 20, y + chh / 2 + 4, 9, 0, 7); g.fill();
+  }
+}));
+function lockerBank(x, s) {
+  const side = lam(0x8f979e), body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.84, .6),
+    [side, side, side, side, s < 0 ? lockerFront : side, s < 0 ? side : lockerFront]);
+  body.position.set(x, .92, 8.15 * s); ST.add(body);   // 위 "나가는 곳" 표지판(1.9m~)을 가리지 않는 높이
+  bx(2.44, .04, .64, M.brushed, x, 1.86, 8.15 * s, ST);   // 위 테두리
+  bx(2.44, .06, .62, M.dark, x, .03, 8.15 * s, ST);       // 받침
+}
+
 for (const s of [-1, 1]) {
   const f = wallFace(s), zc = 5.45 * s;
   pl(SL * 2, 6.1, floorMat, 0, 0, zc, 'up', ST);
@@ -876,6 +970,7 @@ for (const s of [-1, 1]) {
       pl(3.4, 1.5, c === -16 ? subwayMap : stationAds[(c / 16 + 2 + (s > 0 ? 0 : 3)) % 6], c + 8, 1.45, 8.37 * s, f, ST);
     });
     put(c - 4.5, () => {
+      if (c === 0 && s === LOCKER.s) return lockerBank(c - 4.5, s); // 이 자리는 의자 대신 물품보관함
       bx(2.4, .06, .45, M.steel, c - 4.5, .45, 8.0 * s, ST);
       bx(2.4, .4, .05, M.steel, c - 4.5, .72, 8.24 * s, ST);
       for (const o of [-1, 1]) bx(.06, .45, .4, M.brushed, c - 4.5 + o * 1.05, .22, 8.0 * s, ST);
@@ -896,7 +991,16 @@ for (const s of [-1, 1]) {
     w.material.color.set(0x8a8a8a);
   }
   bx(SL * 2, .05, .2, M.rubber, 0, -.3, 2.4 * s, ST);
+  pl(SL * 2, 1.1, trackWall, 0, -.55, 2.44 * s, wallFace(-s), ST); // 승강장 아래 선로 쪽 벽 (열차가 없을 때 보임)
 }
+// 선로: 열차가 떠나면 보이는 바닥·레일·침목, 선로 위 천장
+pl(SL * 2, 4.9, lam(0x4a4743, concreteTex), 0, -1.1, 0, 'up', ST);
+for (const z of [-.72, .72]) {
+  bx(SL * 2, .14, .07, M.steel, 0, -.98, z, ST);
+  bx(SL * 2, .03, .05, M.brushed, 0, -.9, z, ST);
+}
+for (let x = -SL + .3; x < SL; x += .6) bx(.22, .1, 2.3, sleeperMat, x, -1.05, 0, ST);
+pl(SL * 2, 5.1, lam(0x2a2c2f), 0, 3.7, 0, 'down', ST);
 
 function drawSign(g, w, h, name, nextLeft) { // 역 이름표 (서울 지하철 스타일)
   const i = ORDER.indexOf(name), info = STN[name];
@@ -992,6 +1096,8 @@ function setMap(idx, stopped) {
 // move 앞 절반 = 떠나온 역이 멀어짐, move 뒤 절반·brake = 다음 역이 다가옴, stop = 바로 옆
 function stationNow() {
   if (typeof phase === 'undefined' || typeof STATIONS === 'undefined') return [0, '신림'];
+  // 승강장에 서 있을 때(인트로·중간에 내림): 역이 기준. 열차가 떠나고 들어오는 건 역을 반대로 밀어서 표현 (game.js intro.sx)
+  if (typeof intro !== 'undefined' && intro) return [intro.sx || 0, STATIONS[intro.stn || 0]];
   const Tb = TIMING.brake, Tm = TIMING.move;
   const cur = STATIONS[st], nxt = STATIONS[st + 1] || cur;
   if (phase === 'stop') return [0, cur];
@@ -1002,7 +1108,7 @@ function stationNow() {
 
 function placeOutside(x) {
   ST.position.x = x;
-  ST.visible = Math.abs(x) < SL + 60;
+  ST.visible = Math.abs(x) < SL + 60 || (typeof intro !== "undefined" && !!intro); // 승강장에 서 있으면 항상 보임
   for (const g of tunnel) g.visible = Math.abs(g.position.x - x) >= SL + SEG / 2;
 }
 
@@ -1092,13 +1198,14 @@ function updateCamera(player, speed, T) {
 // p = { x, z } 승강장 위 위치. 벽·스크린도어·기둥에 막히고, 열린 문(x = ±8.6) 앞에서만 열차 쪽으로 들어갈 수 있음.
 // 문을 지나 열차 안(|z| < 2.2)에 들어오면 그 문의 x를, 아니면 null을 돌려줌
 const OPEN_DOORS = [-8.6, 8.6]; // 인트로에서 탈 수 있는 문 x
-function walkStation(p, dx, dz) {
+// open = false면 스크린도어가 닫혀 있어서 열차 쪽으로 못 감
+function walkStation(p, dx, dz, open = true) {
   const side = Math.sign(p.z) || -1;
   const near = OPEN_DOORS.reduce((a, b) => Math.abs(b - p.x) < Math.abs(a - p.x) ? b : a);
   let x = p.x + dx, z = Math.abs(p.z + dz);
   if (Math.abs(p.z) < 3.05) x = Math.max(near - .45, Math.min(near + .45, x)); // 문틀 사이
   x = Math.max(-38.5, Math.min(38.5, x));
-  const door = OPEN_DOORS.find(d => Math.abs(x - d) <= .45);
+  const door = open ? OPEN_DOORS.find(d => Math.abs(x - d) <= .45) : undefined;
   z = Math.min(7.6, Math.max(door === undefined ? 3.05 : 0, z)) * side;
   for (const px of PILLAR_X) { // 기둥 둘레로 비켜 가기
     const ox = x - px, oz = z - 5.6 * side, d = Math.hypot(ox, oz);
